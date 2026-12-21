@@ -5,90 +5,166 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.res.Configuration
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import android.graphics.drawable.LayerDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
-import android.widget.ImageView
-import android.widget.TextView
+import android.text.TextUtils
 import android.widget.Toast
-import androidx.viewpager.widget.ViewPager
-import com.google.android.material.snackbar.Snackbar
-import me.grantland.widget.AutofitHelper
-import org.fossify.commons.dialogs.ChangeViewTypeDialog
-import org.fossify.commons.dialogs.ConfirmationDialog
-import org.fossify.commons.dialogs.PermissionRequiredDialog
-import org.fossify.commons.dialogs.RadioGroupDialog
-import org.fossify.commons.extensions.*
-import org.fossify.commons.helpers.*
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.gson.Gson
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import org.fossify.commons.extensions.addBlockedNumber
+import org.fossify.commons.extensions.appLaunched
+import org.fossify.commons.extensions.applyColorFilter
+import org.fossify.commons.extensions.baseConfig
+import org.fossify.commons.extensions.blockContact
+import org.fossify.commons.extensions.convertToBitmap
+import org.fossify.commons.extensions.copyToClipboard
+import org.fossify.commons.extensions.getMyContactsCursor
+import org.fossify.commons.extensions.getVisibleContactSources
+import org.fossify.commons.extensions.hasPermission
+import org.fossify.commons.extensions.hideKeyboard
+import org.fossify.commons.extensions.isContactBlocked
+import org.fossify.commons.extensions.isDefaultDialer
+import org.fossify.commons.extensions.launchMoreAppsFromUsIntent
+import org.fossify.commons.extensions.launchSendSMSIntent
+import org.fossify.commons.extensions.normalizeString
+import org.fossify.commons.extensions.shortcutManager
+import org.fossify.commons.extensions.toast
+import org.fossify.commons.extensions.unblockContact
+import org.fossify.commons.helpers.ContactsHelper
+import org.fossify.commons.helpers.Converters
+import org.fossify.commons.helpers.LICENSE_AUTOFITTEXTVIEW
+import org.fossify.commons.helpers.LICENSE_GLIDE
+import org.fossify.commons.helpers.LICENSE_INDICATOR_FAST_SCROLL
+import org.fossify.commons.helpers.MyContactsContentProvider
+import org.fossify.commons.helpers.PERMISSION_CALL_PHONE
+import org.fossify.commons.helpers.PERMISSION_READ_CALL_LOG
+import org.fossify.commons.helpers.PERMISSION_READ_CONTACTS
+import org.fossify.commons.helpers.PERMISSION_WRITE_CALL_LOG
+import org.fossify.commons.helpers.PERMISSION_WRITE_CONTACTS
+import org.fossify.commons.helpers.REQUEST_CODE_SET_DEFAULT_CALLER_ID
+import org.fossify.commons.helpers.REQUEST_CODE_SET_DEFAULT_DIALER
+import org.fossify.commons.helpers.SMT_PRIVATE
+import org.fossify.commons.helpers.SimpleContactsHelper
+import org.fossify.commons.helpers.TAB_CALL_HISTORY
+import org.fossify.commons.helpers.TAB_CONTACTS
+import org.fossify.commons.helpers.TAB_FAVORITES
+import org.fossify.commons.helpers.TAB_LAST_USED
+import org.fossify.commons.helpers.ensureBackgroundThread
+import org.fossify.commons.helpers.getProperText
+import org.fossify.commons.helpers.isNougatMR1Plus
+import org.fossify.commons.helpers.isOreoPlus
+import org.fossify.commons.helpers.isQPlus
 import org.fossify.commons.models.FAQItem
-import org.fossify.commons.models.RadioItem
 import org.fossify.commons.models.contacts.Contact
+import org.fossify.commons.models.contacts.ContactSource
 import org.fossify.phone.BuildConfig
 import org.fossify.phone.R
-import org.fossify.phone.adapters.ViewPagerAdapter
-import org.fossify.phone.databinding.ActivityMainBinding
-import org.fossify.phone.dialogs.ChangeSortingDialog
-import org.fossify.phone.dialogs.FilterContactSourcesDialog
+import org.fossify.phone.compose.screens.MainScreen
+import org.fossify.phone.compose.screens.MainScreenActions
+import org.fossify.phone.compose.screens.MainScreenState
+import org.fossify.phone.compose.screens.PhoneTab
+import org.fossify.phone.compose.screens.RecentItemAction
+import org.fossify.phone.compose.theme.PhoneLiquidTheme
+import org.fossify.phone.extensions.areMultipleSIMsAvailable
+import org.fossify.phone.extensions.callContactWithSim
+import org.fossify.phone.extensions.callContactWithSimWithConfirmationCheck
 import org.fossify.phone.extensions.clearMissedCalls
 import org.fossify.phone.extensions.config
+import org.fossify.phone.extensions.getDayCode
+import org.fossify.phone.extensions.handleGenericContactClick
 import org.fossify.phone.extensions.handleFullScreenNotificationsPermission
 import org.fossify.phone.extensions.launchCreateNewContactIntent
-import org.fossify.phone.fragments.ContactsFragment
-import org.fossify.phone.fragments.FavoritesFragment
-import org.fossify.phone.fragments.MyViewPagerFragment
-import org.fossify.phone.fragments.RecentsFragment
+import org.fossify.phone.extensions.startAddContactIntent
+import org.fossify.phone.extensions.startCallWithConfirmationCheck
+import org.fossify.phone.extensions.startContactDetailsIntent
 import org.fossify.phone.helpers.OPEN_DIAL_PAD_AT_LAUNCH
 import org.fossify.phone.helpers.RecentsHelper
-import org.fossify.phone.helpers.tabsList
+import org.fossify.phone.models.CallLogItem
 import org.fossify.phone.models.Events
+import org.fossify.phone.models.RecentCall
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
+import kotlin.system.exitProcess
 
-class MainActivity : SimpleActivity() {
-    override var isSearchBarEnabled = true
-    
-    private val binding by viewBinding(ActivityMainBinding::inflate)
-
+class MainActivity : SimpleActivity(), MainScreenActions {
     private var launchedDialer = false
     private var storedShowTabs = 0
-    private var storedFontSize = 0
-    private var storedStartNameWithSurname = false
-    var cachedContacts = ArrayList<Contact>()
+    private var currentTabIndex = 0
+    private var currentTab: PhoneTab = PhoneTab.CONTACTS
+
+    private val allContacts = MutableStateFlow<List<Contact>>(emptyList())
+    private val allFavorites = MutableStateFlow<List<Contact>>(emptyList())
+    private val allRecents = MutableStateFlow<List<CallLogItem>>(emptyList())
+    private val themeVersion = MutableStateFlow(0)
+    private val uiState = MutableStateFlow(MainScreenState())
+    private val recentsHelper by lazy { RecentsHelper(this) }
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(binding.root)
+        enableEdgeToEdge()
         appLaunched(BuildConfig.APPLICATION_ID)
-        setupOptionsMenu()
-        refreshMenuItems()
-        setupEdgeToEdge(padBottomImeAndSystem = listOf(binding.mainTabsHolder))
-
         EventBus.getDefault().register(this)
+
         launchedDialer = savedInstanceState?.getBoolean(OPEN_DIAL_PAD_AT_LAUNCH) ?: false
+        storedShowTabs = config.showTabs
+        Contact.sorting = config.sorting
+
+        val tabs = resolveActiveTabs()
+        val initialIndex = resolveInitialTabIndex(tabs)
+        currentTabIndex = initialIndex
+        currentTab = tabs.getOrElse(initialIndex) { PhoneTab.CONTACTS }
+
+        uiState.value = MainScreenState(
+            tabs = tabs,
+            initialTabIndex = initialIndex,
+            hasContactsPermission = hasPermission(PERMISSION_READ_CONTACTS),
+            hasCallLogPermission = hasPermission(PERMISSION_READ_CALL_LOG),
+            favoritesViewType = config.viewType,
+            favoritesGridColumns = config.contactsGridColumnCount,
+            isFavoritesCustomOrder = config.isCustomOrderSelected,
+            sortingMask = config.sorting,
+            formatPhoneNumbers = config.formatPhoneNumbers,
+            areMultipleSimsAvailable = areMultipleSIMsAvailable(),
+            showMoreAppsFromUs = resources.getBoolean(R.bool.is_google_play_build),
+            showOverlayBanner = isDefaultDialer() && !config.wasOverlaySnackbarConfirmed && !Settings.canDrawOverlays(this),
+        )
+
+        setContent {
+            val tv by themeVersion.collectAsStateWithLifecycle()
+            val state by uiState.collectAsStateWithLifecycle()
+
+            BackHandler(
+                enabled = state.selectedContactIds.isNotEmpty() ||
+                    state.selectedRecentIds.isNotEmpty() ||
+                    state.searchQuery.isNotEmpty()
+            ) {
+                when {
+                    state.selectedContactIds.isNotEmpty() || state.selectedRecentIds.isNotEmpty() -> onClearSelection()
+                    state.searchQuery.isNotEmpty() -> onSearchQueryChanged("")
+                }
+            }
+
+            PhoneLiquidTheme(themeVersion = tv) {
+                MainScreen(state = state, actions = this)
+            }
+        }
 
         if (isDefaultDialer()) {
             checkContactPermissions()
-
-            if (!config.wasOverlaySnackbarConfirmed && !Settings.canDrawOverlays(this)) {
-                val snackbar = Snackbar.make(
-                    binding.mainHolder,
-                    R.string.allow_displaying_over_other_apps,
-                    Snackbar.LENGTH_INDEFINITE
-                ).setAction(R.string.ok) {
-                    config.wasOverlaySnackbarConfirmed = true
-                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
-                }
-
-                snackbar.setBackgroundTint(getProperBackgroundColor().darkenColor())
-                snackbar.setTextColor(getProperTextColor())
-                snackbar.setActionTextColor(getProperTextColor())
-                snackbar.show()
-            }
-
             handleFullScreenNotificationsPermission { granted ->
                 if (!granted) {
                     toast(org.fossify.commons.R.string.notifications_disabled)
@@ -101,72 +177,40 @@ class MainActivity : SimpleActivity() {
         if (isQPlus() && (config.blockUnknownNumbers || config.blockHiddenNumbers)) {
             setDefaultCallerIdApp()
         }
-
-        setupTabs()
-        Contact.sorting = config.sorting
     }
 
     override fun onResume() {
         super.onResume()
         if (storedShowTabs != config.showTabs) {
             config.lastUsedViewPagerPage = 0
-            System.exit(0)
-            return
+            exitProcess(0)
         }
 
-        updateMenuColors()
-        val properPrimaryColor = getProperPrimaryColor()
-        val dialpadIcon = resources.getColoredDrawableWithColor(R.drawable.ic_dialpad_vector, properPrimaryColor.getContrastColor())
-        binding.mainDialpadButton.setImageDrawable(dialpadIcon)
-
-        updateTextColors(binding.mainHolder)
-        setupTabColors()
-
-        getAllFragments().forEach {
-            it?.setupColors(getProperTextColor(), getProperPrimaryColor(), getProperPrimaryColor())
+        themeVersion.update { it + 1 }
+        Contact.sorting = config.sorting
+        uiState.update {
+            it.copy(
+                hasContactsPermission = hasPermission(PERMISSION_READ_CONTACTS),
+                hasCallLogPermission = hasPermission(PERMISSION_READ_CALL_LOG),
+                favoritesViewType = config.viewType,
+                favoritesGridColumns = config.contactsGridColumnCount,
+                isFavoritesCustomOrder = config.isCustomOrderSelected,
+                sortingMask = config.sorting,
+                formatPhoneNumbers = config.formatPhoneNumbers,
+                areMultipleSimsAvailable = areMultipleSIMsAvailable(),
+                showOverlayBanner = isDefaultDialer() && !config.wasOverlaySnackbarConfirmed && !Settings.canDrawOverlays(this),
+            )
         }
 
-        val configStartNameWithSurname = config.startNameWithSurname
-        if (storedStartNameWithSurname != configStartNameWithSurname) {
-            getContactsFragment()?.startNameWithSurnameChanged(configStartNameWithSurname)
-            getFavoritesFragment()?.startNameWithSurnameChanged(configStartNameWithSurname)
-            storedStartNameWithSurname = config.startNameWithSurname
-        }
-
-        if (!binding.mainMenu.isSearchOpen) {
-            refreshItems(true)
-        }
-
-        val configFontSize = config.fontSize
-        if (storedFontSize != configFontSize) {
-            getAllFragments().forEach {
-                it?.fontSizeChanged()
-            }
-        }
-
+        refreshAllData()
         checkShortcuts()
-        Handler().postDelayed({
-            getRecentsFragment()?.refreshItems()
-        }, 2000)
+        mainHandler.postDelayed({ refreshRecents(loadAll = true) }, 1600L)
     }
 
     override fun onPause() {
         super.onPause()
         storedShowTabs = config.showTabs
-        storedStartNameWithSurname = config.startNameWithSurname
-        config.lastUsedViewPagerPage = binding.viewPager.currentItem
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
-        super.onActivityResult(requestCode, resultCode, resultData)
-        // we don't really care about the result, the app can work without being the default Dialer too
-        if (requestCode == REQUEST_CODE_SET_DEFAULT_DIALER) {
-            checkContactPermissions()
-        } else if (requestCode == REQUEST_CODE_SET_DEFAULT_CALLER_ID && resultCode != Activity.RESULT_OK) {
-            toast(R.string.must_make_default_caller_id_app, length = Toast.LENGTH_LONG)
-            baseConfig.blockUnknownNumbers = false
-            baseConfig.blockHiddenNumbers = false
-        }
+        config.lastUsedViewPagerPage = currentTabIndex
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -176,16 +220,8 @@ class MainActivity : SimpleActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        refreshItems()
-    }
-
-    override fun onBackPressedCompat(): Boolean {
-        return if (binding.mainMenu.isSearchOpen) {
-            binding.mainMenu.closeSearch()
-            true
-        } else {
-            false
-        }
+        themeVersion.update { it + 1 }
+        refreshAllData()
     }
 
     override fun onDestroy() {
@@ -193,94 +229,237 @@ class MainActivity : SimpleActivity() {
         EventBus.getDefault().unregister(this)
     }
 
-    private fun refreshMenuItems() {
-        val currentFragment = getCurrentFragment()
-        binding.mainMenu.requireToolbar().menu.apply {
-            findItem(R.id.clear_call_history).isVisible = currentFragment == getRecentsFragment()
-            findItem(R.id.sort).isVisible = currentFragment != getRecentsFragment()
-            findItem(R.id.filter).isVisible = currentFragment != getRecentsFragment()
-            findItem(R.id.create_new_contact).isVisible = currentFragment == getContactsFragment()
-            findItem(R.id.change_view_type).isVisible = currentFragment == getFavoritesFragment()
-            findItem(R.id.column_count).isVisible = currentFragment == getFavoritesFragment() && config.viewType == VIEW_TYPE_GRID
-            findItem(R.id.more_apps_from_us).isVisible = resources.getBoolean(R.bool.is_google_play_build)
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
+        super.onActivityResult(requestCode, resultCode, resultData)
+        if (requestCode == REQUEST_CODE_SET_DEFAULT_DIALER) {
+            checkContactPermissions()
+        } else if (requestCode == REQUEST_CODE_SET_DEFAULT_CALLER_ID && resultCode != Activity.RESULT_OK) {
+            toast(R.string.must_make_default_caller_id_app, length = Toast.LENGTH_LONG)
+            baseConfig.blockUnknownNumbers = false
+            baseConfig.blockHiddenNumbers = false
         }
     }
 
-    private fun setupOptionsMenu() {
-        binding.mainMenu.apply {
-            requireToolbar().inflateMenu(R.menu.menu)
-            toggleHideOnScroll(false)
-            setupMenu()
-
-            onSearchClosedListener = {
-                getAllFragments().forEach {
-                    it?.onSearchQueryChanged("")
-                }
-            }
-
-            onSearchTextChangedListener = { text ->
-                getCurrentFragment()?.onSearchQueryChanged(text)
-            }
-
-            requireToolbar().setOnMenuItemClickListener { menuItem ->
-                when (menuItem.itemId) {
-                    R.id.clear_call_history -> clearCallHistory()
-                    R.id.create_new_contact -> launchCreateNewContactIntent()
-                    R.id.sort -> showSortingDialog(showCustomSorting = getCurrentFragment() is FavoritesFragment)
-                    R.id.filter -> showFilterDialog()
-                    R.id.more_apps_from_us -> launchMoreAppsFromUsIntent()
-                    R.id.settings -> launchSettings()
-                    R.id.change_view_type -> changeViewType()
-                    R.id.column_count -> changeColumnCount()
-                    R.id.about -> launchAbout()
-                    else -> return@setOnMenuItemClickListener false
-                }
-                return@setOnMenuItemClickListener true
-            }
-        }
+    private fun resolveActiveTabs(): List<PhoneTab> {
+        val showTabs = config.showTabs
+        return buildList {
+            if (showTabs and TAB_CONTACTS != 0) add(PhoneTab.CONTACTS)
+            if (showTabs and TAB_FAVORITES != 0) add(PhoneTab.FAVORITES)
+            if (showTabs and TAB_CALL_HISTORY != 0) add(PhoneTab.RECENTS)
+        }.ifEmpty { listOf(PhoneTab.CONTACTS, PhoneTab.FAVORITES, PhoneTab.RECENTS) }
     }
 
-    private fun changeColumnCount() {
-        val items = ArrayList<RadioItem>()
-        for (i in 1..CONTACTS_GRID_MAX_COLUMNS_COUNT) {
-            items.add(RadioItem(i, resources.getQuantityString(R.plurals.column_counts, i, i)))
+    private fun resolveInitialTabIndex(tabs: List<PhoneTab>): Int {
+        if (intent.action == Intent.ACTION_VIEW && tabs.contains(PhoneTab.RECENTS)) {
+            return tabs.indexOf(PhoneTab.RECENTS)
         }
-
-        val currentColumnCount = config.contactsGridColumnCount
-        RadioGroupDialog(this, ArrayList(items), currentColumnCount) {
-            val newColumnCount = it as Int
-            if (currentColumnCount != newColumnCount) {
-                config.contactsGridColumnCount = newColumnCount
-                getFavoritesFragment()?.columnCountChanged()
-            }
+        return when (config.defaultTab) {
+            TAB_LAST_USED -> config.lastUsedViewPagerPage.coerceIn(0, tabs.lastIndex)
+            TAB_CONTACTS -> tabs.indexOf(PhoneTab.CONTACTS).takeIf { it >= 0 } ?: 0
+            TAB_FAVORITES -> tabs.indexOf(PhoneTab.FAVORITES).takeIf { it >= 0 } ?: 0
+            else -> tabs.indexOf(PhoneTab.RECENTS).takeIf { it >= 0 } ?: 0
         }
-    }
-
-    private fun changeViewType() {
-        ChangeViewTypeDialog(this) {
-            refreshMenuItems()
-            getFavoritesFragment()?.refreshItems()
-        }
-    }
-
-    private fun updateMenuColors() {
-        binding.mainMenu.updateColors()
     }
 
     private fun checkContactPermissions() {
-        handlePermission(PERMISSION_READ_CONTACTS) {
-            initFragments()
+        handlePermission(PERMISSION_READ_CONTACTS) { granted ->
+            uiState.update { it.copy(hasContactsPermission = granted) }
+            refreshAllData()
+            if (config.openDialPadAtLaunch && !launchedDialer) {
+                launchedDialer = true
+                onLaunchDialpad()
+            }
         }
     }
 
-    private fun clearCallHistory() {
-        val confirmationText = "${getString(R.string.clear_history_confirmation)}\n\n${getString(R.string.cannot_be_undone)}"
-        ConfirmationDialog(this, confirmationText) {
-            RecentsHelper(this).removeAllRecentCalls(this) {
-                runOnUiThread {
-                    getRecentsFragment()?.refreshItems(invalidate = true)
+    private fun refreshAllData() {
+        refreshContactsAndFavorites()
+        refreshRecents(loadAll = false)
+    }
+
+    private fun refreshContactsAndFavorites() {
+        if (!hasPermission(PERMISSION_READ_CONTACTS)) {
+            allContacts.value = emptyList()
+            allFavorites.value = emptyList()
+            recomputeDisplayedLists()
+            return
+        }
+
+        ContactsHelper(this).getContacts(getAll = false, showOnlyContactsWithNumbers = true) { contacts ->
+            val combined = ArrayList(contacts)
+            if (SMT_PRIVATE !in baseConfig.ignoredContactSources) {
+                val privateCursor = getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true)
+                val privateContacts = MyContactsContentProvider.getContacts(this, privateCursor)
+                if (privateContacts.isNotEmpty()) {
+                    combined.addAll(privateContacts)
+                    combined.sort()
                 }
             }
+            allContacts.value = combined
+
+            val starred = combined.filter { it.starred == 1 }
+            val orderedFavs = if (config.isCustomOrderSelected) sortByCustomOrder(starred) else starred
+            allFavorites.value = orderedFavs
+
+            runOnUiThread {
+                uiState.update { it.copy(cachedContacts = combined, hasContactsPermission = true) }
+                recomputeDisplayedLists()
+            }
+        }
+    }
+
+    private fun refreshRecents(loadAll: Boolean) {
+        if (!hasPermission(PERMISSION_READ_CALL_LOG)) {
+            allRecents.value = emptyList()
+            uiState.update { it.copy(isRecentsLoading = false, hasCallLogPermission = false) }
+            recomputeDisplayedLists()
+            return
+        }
+
+        if (allRecents.value.isEmpty()) {
+            uiState.update { it.copy(isRecentsLoading = true) }
+        }
+
+        val queryCount = if (loadAll) Int.MAX_VALUE else RecentsHelper.QUERY_LIMIT
+        val existingRecentCalls = allRecents.value.filterIsInstance<RecentCall>()
+
+        val callback: (List<RecentCall>) -> Unit = { calls ->
+            prepareCallLog(calls) { grouped ->
+                allRecents.value = grouped
+                runOnUiThread {
+                    uiState.update { it.copy(isRecentsLoading = false, hasCallLogPermission = true) }
+                    recomputeDisplayedLists()
+                    if (!loadAll && calls.isNotEmpty()) {
+                        mainHandler.postDelayed({ refreshRecents(loadAll = true) }, 250L)
+                    }
+                }
+            }
+        }
+
+        if (config.groupSubsequentCalls) {
+            recentsHelper.getGroupedRecentCalls(existingRecentCalls, queryCount, callback)
+        } else {
+            recentsHelper.getRecentCalls(existingRecentCalls, queryCount, callback)
+        }
+    }
+
+    private fun prepareCallLog(calls: List<RecentCall>, callback: (List<CallLogItem>) -> Unit) {
+        if (calls.isEmpty()) {
+            callback(emptyList())
+            return
+        }
+        ContactsHelper(this).getContacts(showOnlyContactsWithNumbers = true) { contacts ->
+            ensureBackgroundThread {
+                val privateCursor = getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true)
+                val privateContacts = MyContactsContentProvider.getContacts(this, privateCursor)
+                val ignoredSources = baseConfig.ignoredContactSources
+                val visibleCalls = if (SMT_PRIVATE in ignoredSources) {
+                    val privateNumbers = privateContacts.flatMap { it.phoneNumbers }.map { it.value }.toSet()
+                    calls.filterNot { it.phoneNumber in privateNumbers }
+                } else {
+                    calls
+                }
+
+                val contactsWithNumbers = contacts.filter { it.phoneNumbers.isNotEmpty() }
+                val updated = visibleCalls.map { call ->
+                    if (call.phoneNumber == call.name) {
+                        val privateMatch = privateContacts.firstOrNull { it.doesContainPhoneNumber(call.phoneNumber) }
+                        val contactMatch = contactsWithNumbers.firstOrNull { it.phoneNumbers.first().normalizedNumber == call.phoneNumber }
+                        val matchedName = privateMatch?.getNameToDisplay() ?: contactMatch?.getNameToDisplay()
+                        if (matchedName != null) {
+                            call.copy(
+                                name = matchedName,
+                                groupedCalls = call.groupedCalls?.map { it.copy(name = matchedName) }?.toMutableList()?.ifEmpty { null }
+                            )
+                        } else call
+                    } else call
+                }
+
+                val result = mutableListOf<CallLogItem>()
+                var lastDay = ""
+                for (call in updated) {
+                    if (call.dayCode != lastDay) {
+                        result += CallLogItem.Date(timestamp = call.startTS, dayCode = call.dayCode)
+                        lastDay = call.dayCode
+                    }
+                    result += call
+                }
+                callback(result)
+            }
+        }
+    }
+
+    private fun sortByCustomOrder(favorites: List<Contact>): List<Contact> {
+        val favoritesOrder = config.favoritesContactsOrder
+        if (favoritesOrder.isEmpty()) return favorites
+        val orderList = Converters().jsonToStringList(favoritesOrder)
+        val map = orderList.withIndex().associate { it.value to it.index }
+        return favorites.sortedBy { map[it.contactId.toString()] ?: Int.MAX_VALUE }
+    }
+
+    private fun recomputeDisplayedLists() {
+        val query = uiState.value.searchQuery
+        val fixedText = query.trim().replace("\\s+".toRegex(), " ")
+        val shouldNormalize = fixedText.normalizeString() == fixedText
+
+        val displayedContacts = if (fixedText.isEmpty()) {
+            allContacts.value
+        } else {
+            allContacts.value.filter { contact ->
+                getProperText(contact.getNameToDisplay(), shouldNormalize).contains(fixedText, true) ||
+                    getProperText(contact.nickname, shouldNormalize).contains(fixedText, true) ||
+                    (fixedText.toLongOrNull() != null && contact.doesContainPhoneNumber(fixedText, true)) ||
+                    contact.emails.any { it.value.contains(fixedText, true) } ||
+                    contact.addresses.any { getProperText(it.value, shouldNormalize).contains(fixedText, true) } ||
+                    contact.IMs.any { it.value.contains(fixedText, true) } ||
+                    getProperText(contact.notes, shouldNormalize).contains(fixedText, true) ||
+                    getProperText(contact.organization.company, shouldNormalize).contains(fixedText, true) ||
+                    getProperText(contact.organization.jobPosition, shouldNormalize).contains(fixedText, true) ||
+                    contact.websites.any { it.contains(fixedText, true) }
+            }.sortedBy {
+                val name = it.getNameToDisplay()
+                !getProperText(name, shouldNormalize).startsWith(fixedText, true) && !name.contains(fixedText, true)
+            }
+        }
+
+        val displayedFavorites = if (fixedText.isEmpty()) {
+            allFavorites.value
+        } else {
+            allFavorites.value.filter {
+                it.name.contains(fixedText, true) || (fixedText.toLongOrNull() != null && it.doesContainPhoneNumber(fixedText))
+            }.sortedByDescending { it.name.startsWith(fixedText, true) }
+        }
+
+        val displayedRecents = if (fixedText.isEmpty()) {
+            allRecents.value
+        } else {
+            val matchingCalls = allRecents.value
+                .filterIsInstance<RecentCall>()
+                .filter { it.name.contains(fixedText, true) || it.doesContainPhoneNumber(fixedText) }
+                .sortedWith(
+                    compareByDescending<RecentCall> { it.dayCode }
+                        .thenByDescending { it.name.startsWith(fixedText, true) }
+                        .thenByDescending { it.startTS }
+                )
+            val grouped = mutableListOf<CallLogItem>()
+            var lastDay = ""
+            for (call in matchingCalls) {
+                if (call.dayCode != lastDay) {
+                    grouped += CallLogItem.Date(timestamp = call.startTS, dayCode = call.dayCode)
+                    lastDay = call.dayCode
+                }
+                grouped += call
+            }
+            grouped
+        }
+
+        uiState.update {
+            it.copy(
+                contacts = displayedContacts,
+                favorites = displayedFavorites,
+                recents = displayedRecents,
+            )
         }
     }
 
@@ -288,354 +467,443 @@ class MainActivity : SimpleActivity() {
     private fun checkShortcuts() {
         val appIconColor = config.appIconColor
         if (isNougatMR1Plus() && config.lastHandledShortcutColor != appIconColor) {
-            val launchDialpad = getLaunchDialpadShortcut(appIconColor)
-
             try {
-                shortcutManager.dynamicShortcuts = listOf(launchDialpad)
+                val newEvent = getString(R.string.dialpad)
+                val drawable = resources.getDrawable(R.drawable.shortcut_dialpad, theme)
+                (drawable as LayerDrawable).findDrawableByLayerId(R.id.shortcut_dialpad_background).applyColorFilter(appIconColor)
+                val bmp = drawable.convertToBitmap()
+                val intent = Intent(this, DialpadActivity::class.java).apply { action = Intent.ACTION_VIEW }
+                val shortcut = ShortcutInfo.Builder(this, "launch_dialpad")
+                    .setShortLabel(newEvent)
+                    .setLongLabel(newEvent)
+                    .setIcon(Icon.createWithBitmap(bmp))
+                    .setIntent(intent)
+                    .build()
+                shortcutManager.dynamicShortcuts = listOf(shortcut)
                 config.lastHandledShortcutColor = appIconColor
-            } catch (ignored: Exception) {
-            }
-        }
-    }
-
-    @SuppressLint("NewApi")
-    private fun getLaunchDialpadShortcut(appIconColor: Int): ShortcutInfo {
-        val newEvent = getString(R.string.dialpad)
-        val drawable = resources.getDrawable(R.drawable.shortcut_dialpad)
-        (drawable as LayerDrawable).findDrawableByLayerId(R.id.shortcut_dialpad_background).applyColorFilter(appIconColor)
-        val bmp = drawable.convertToBitmap()
-
-        val intent = Intent(this, DialpadActivity::class.java)
-        intent.action = Intent.ACTION_VIEW
-        return ShortcutInfo.Builder(this, "launch_dialpad")
-            .setShortLabel(newEvent)
-            .setLongLabel(newEvent)
-            .setIcon(Icon.createWithBitmap(bmp))
-            .setIntent(intent)
-            .build()
-    }
-
-    private fun setupTabColors() {
-        val activeView = binding.mainTabsHolder.getTabAt(binding.viewPager.currentItem)?.customView
-        updateBottomTabItemColors(activeView, true, getSelectedTabDrawableIds()[binding.viewPager.currentItem])
-
-        getInactiveTabIndexes(binding.viewPager.currentItem).forEach { index ->
-            val inactiveView = binding.mainTabsHolder.getTabAt(index)?.customView
-            updateBottomTabItemColors(inactiveView, false, getDeselectedTabDrawableIds()[index])
-        }
-
-        val bottomBarColor = getBottomNavigationBackgroundColor()
-        binding.mainTabsHolder.setBackgroundColor(bottomBarColor)
-    }
-
-    private fun getInactiveTabIndexes(activeIndex: Int) = (0 until binding.mainTabsHolder.tabCount).filter { it != activeIndex }
-
-    private fun getSelectedTabDrawableIds(): List<Int> {
-        val showTabs = config.showTabs
-        val icons = mutableListOf<Int>()
-
-        if (showTabs and TAB_CONTACTS != 0) {
-            icons.add(R.drawable.ic_person_vector)
-        }
-
-        if (showTabs and TAB_FAVORITES != 0) {
-            icons.add(R.drawable.ic_star_vector)
-        }
-
-        if (showTabs and TAB_CALL_HISTORY != 0) {
-            icons.add(R.drawable.ic_clock_filled_vector)
-        }
-
-        return icons
-    }
-
-    private fun getDeselectedTabDrawableIds(): ArrayList<Int> {
-        val showTabs = config.showTabs
-        val icons = ArrayList<Int>()
-
-        if (showTabs and TAB_CONTACTS != 0) {
-            icons.add(R.drawable.ic_person_outline_vector)
-        }
-
-        if (showTabs and TAB_FAVORITES != 0) {
-            icons.add(R.drawable.ic_star_outline_vector)
-        }
-
-        if (showTabs and TAB_CALL_HISTORY != 0) {
-            icons.add(R.drawable.ic_clock_vector)
-        }
-
-        return icons
-    }
-
-    private fun initFragments() {
-        binding.viewPager.offscreenPageLimit = 2
-        binding.viewPager.addOnPageChangeListener(object : ViewPager.OnPageChangeListener {
-            override fun onPageScrollStateChanged(state: Int) {}
-
-            override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {}
-
-            override fun onPageSelected(position: Int) {
-                binding.mainTabsHolder.getTabAt(position)?.select()
-                getAllFragments().forEach {
-                    it?.finishActMode()
-                }
-                refreshMenuItems()
-            }
-        })
-
-        // selecting the proper tab sometimes glitches, add an extra selector to make sure we have it right
-        binding.mainTabsHolder.onGlobalLayout {
-            Handler().postDelayed({
-                var wantedTab = getDefaultTab()
-
-                // open the Recents tab if we got here by clicking a missed call notification
-                if (intent.action == Intent.ACTION_VIEW && config.showTabs and TAB_CALL_HISTORY > 0) {
-                    wantedTab = binding.mainTabsHolder.tabCount - 1
-                }
-
-                binding.mainTabsHolder.getTabAt(wantedTab)?.select()
-                refreshMenuItems()
-            }, 100L)
-        }
-
-        binding.mainDialpadButton.setOnClickListener {
-            launchDialpad()
-        }
-
-        binding.viewPager.onGlobalLayout {
-            refreshMenuItems()
-        }
-
-        if (config.openDialPadAtLaunch && !launchedDialer) {
-            launchDialpad()
-            launchedDialer = true
-        }
-    }
-
-    private fun setupTabs() {
-        binding.viewPager.adapter = null
-        binding.mainTabsHolder.removeAllTabs()
-        tabsList.forEachIndexed { index, value ->
-            if (config.showTabs and value != 0) {
-                binding.mainTabsHolder.newTab().setCustomView(R.layout.bottom_tablayout_item).apply {
-                    customView?.findViewById<ImageView>(R.id.tab_item_icon)?.setImageDrawable(getTabIcon(index))
-                    customView?.findViewById<TextView>(R.id.tab_item_label)?.text = getTabLabel(index)
-                    AutofitHelper.create(customView?.findViewById(R.id.tab_item_label))
-                    binding.mainTabsHolder.addTab(this)
-                }
-            }
-        }
-
-        binding.mainTabsHolder.onTabSelectionChanged(
-            tabUnselectedAction = {
-                updateBottomTabItemColors(it.customView, false, getDeselectedTabDrawableIds()[it.position])
-            },
-            tabSelectedAction = {
-                getCurrentFragment()?.onSearchQueryChanged(binding.mainMenu.getCurrentQuery())
-                binding.viewPager.currentItem = it.position
-                updateBottomTabItemColors(it.customView, true, getSelectedTabDrawableIds()[it.position])
-
-                val lastPosition = binding.mainTabsHolder.tabCount - 1
-                if (it.position == lastPosition && config.showTabs and TAB_CALL_HISTORY > 0) {
-                    clearMissedCalls()
-                }
-            }
-        )
-
-        binding.mainTabsHolder.beGoneIf(binding.mainTabsHolder.tabCount == 1)
-        storedShowTabs = config.showTabs
-        storedStartNameWithSurname = config.startNameWithSurname
-    }
-
-    private fun getTabIcon(position: Int): Drawable {
-        val drawableId = when (position) {
-            0 -> R.drawable.ic_person_vector
-            1 -> R.drawable.ic_star_vector
-            else -> R.drawable.ic_clock_vector
-        }
-
-        return resources.getColoredDrawableWithColor(drawableId, getProperTextColor())
-    }
-
-    private fun getTabLabel(position: Int): String {
-        val stringId = when (position) {
-            0 -> R.string.contacts_tab
-            1 -> R.string.favorites_tab
-            else -> R.string.call_history_tab
-        }
-
-        return resources.getString(stringId)
-    }
-
-    private fun refreshItems(openLastTab: Boolean = false) {
-        if (isDestroyed || isFinishing) {
-            return
-        }
-
-        binding.apply {
-            if (viewPager.adapter == null) {
-                viewPager.adapter = ViewPagerAdapter(this@MainActivity)
-                viewPager.currentItem = if (openLastTab) config.lastUsedViewPagerPage else getDefaultTab()
-                viewPager.onGlobalLayout {
-                    refreshFragments()
-                }
-            } else {
-                refreshFragments()
-            }
-        }
-    }
-
-    private fun launchDialpad() {
-        Intent(applicationContext, DialpadActivity::class.java).apply {
-            startActivity(this)
-        }
-    }
-
-    fun refreshFragments() {
-        cacheContacts()
-        getContactsFragment()?.refreshItems()
-        getFavoritesFragment()?.refreshItems()
-        getRecentsFragment()?.refreshItems()
-    }
-
-    private fun getAllFragments(): ArrayList<MyViewPagerFragment<*>?> {
-        val showTabs = config.showTabs
-        val fragments = arrayListOf<MyViewPagerFragment<*>?>()
-
-        if (showTabs and TAB_CONTACTS > 0) {
-            fragments.add(getContactsFragment())
-        }
-
-        if (showTabs and TAB_FAVORITES > 0) {
-            fragments.add(getFavoritesFragment())
-        }
-
-        if (showTabs and TAB_CALL_HISTORY > 0) {
-            fragments.add(getRecentsFragment())
-        }
-
-        return fragments
-    }
-
-    private fun getCurrentFragment(): MyViewPagerFragment<*>? = getAllFragments().getOrNull(binding.viewPager.currentItem)
-
-    private fun getContactsFragment(): ContactsFragment? = findViewById(R.id.contacts_fragment)
-
-    private fun getFavoritesFragment(): FavoritesFragment? = findViewById(R.id.favorites_fragment)
-
-    private fun getRecentsFragment(): RecentsFragment? = findViewById(R.id.recents_fragment)
-
-    private fun getDefaultTab(): Int {
-        val showTabsMask = config.showTabs
-        return when (config.defaultTab) {
-            TAB_LAST_USED -> if (config.lastUsedViewPagerPage < binding.mainTabsHolder.tabCount) config.lastUsedViewPagerPage else 0
-            TAB_CONTACTS -> 0
-            TAB_FAVORITES -> if (showTabsMask and TAB_CONTACTS > 0) 1 else 0
-            else -> {
-                if (showTabsMask and TAB_CALL_HISTORY > 0) {
-                    if (showTabsMask and TAB_CONTACTS > 0) {
-                        if (showTabsMask and TAB_FAVORITES > 0) {
-                            2
-                        } else {
-                            1
-                        }
-                    } else {
-                        if (showTabsMask and TAB_FAVORITES > 0) {
-                            1
-                        } else {
-                            0
-                        }
-                    }
-                } else {
-                    0
-                }
-            }
-        }
-    }
-
-    private fun launchSettings() {
-        hideKeyboard()
-        startActivity(Intent(applicationContext, SettingsActivity::class.java))
-    }
-
-    private fun launchAbout() {
-        val licenses = LICENSE_GLIDE or LICENSE_INDICATOR_FAST_SCROLL or LICENSE_AUTOFITTEXTVIEW
-
-        val faqItems = arrayListOf(
-            FAQItem(R.string.faq_1_title, R.string.faq_1_text),
-            FAQItem(R.string.faq_2_title, R.string.faq_2_text),
-            FAQItem(R.string.faq_3_title, R.string.faq_3_text),
-            FAQItem(R.string.faq_9_title_commons, R.string.faq_9_text_commons)
-        )
-
-        if (resources.getBoolean(R.bool.is_google_play_build)) {
-            faqItems.add(FAQItem(R.string.faq_2_title_commons, R.string.faq_2_text_commons))
-            faqItems.add(FAQItem(R.string.faq_6_title_commons, R.string.faq_6_text_commons))
-        }
-
-        startAboutActivity(R.string.app_name, licenses, BuildConfig.VERSION_NAME, faqItems, true)
-    }
-
-    private fun showSortingDialog(showCustomSorting: Boolean) {
-        ChangeSortingDialog(this, showCustomSorting) {
-            getFavoritesFragment()?.refreshItems {
-                if (binding.mainMenu.isSearchOpen) {
-                    getCurrentFragment()?.onSearchQueryChanged(binding.mainMenu.getCurrentQuery())
-                }
-            }
-
-            getContactsFragment()?.refreshItems {
-                if (binding.mainMenu.isSearchOpen) {
-                    getCurrentFragment()?.onSearchQueryChanged(binding.mainMenu.getCurrentQuery())
-                }
-            }
-        }
-    }
-
-    private fun showFilterDialog() {
-        FilterContactSourcesDialog(this) {
-            getFavoritesFragment()?.refreshItems {
-                if (binding.mainMenu.isSearchOpen) {
-                    getCurrentFragment()?.onSearchQueryChanged(binding.mainMenu.getCurrentQuery())
-                }
-            }
-
-            getContactsFragment()?.refreshItems {
-                if (binding.mainMenu.isSearchOpen) {
-                    getCurrentFragment()?.onSearchQueryChanged(binding.mainMenu.getCurrentQuery())
-                }
-            }
-
-            getRecentsFragment()?.refreshItems {
-                if (binding.mainMenu.isSearchOpen) {
-                    getCurrentFragment()?.onSearchQueryChanged(binding.mainMenu.getCurrentQuery())
-                }
-            }
-        }
-    }
-
-    fun cacheContacts() {
-        val privateCursor = getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true)
-        ContactsHelper(this).getContacts(getAll = true, showOnlyContactsWithNumbers = true) { contacts ->
-            if (SMT_PRIVATE !in config.ignoredContactSources) {
-                val privateContacts = MyContactsContentProvider.getContacts(this, privateCursor)
-                if (privateContacts.isNotEmpty()) {
-                    contacts.addAll(privateContacts)
-                    contacts.sort()
-                }
-            }
-
-            try {
-                cachedContacts.clear()
-                cachedContacts.addAll(contacts)
-            } catch (ignored: Exception) {
+            } catch (_: Exception) {
             }
         }
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
     fun refreshCallLog(event: Events.RefreshCallLog) {
-        getRecentsFragment()?.refreshItems()
+        refreshRecents(loadAll = false)
+    }
+
+    // MainScreenActions
+    override fun onPageChanged(tab: PhoneTab, index: Int) {
+        currentTab = tab
+        currentTabIndex = index
+        onClearSelection()
+        if (tab == PhoneTab.RECENTS) {
+            clearMissedCalls()
+        }
+    }
+
+    override fun onSearchQueryChanged(query: String) {
+        uiState.update { it.copy(searchQuery = query) }
+        recomputeDisplayedLists()
+    }
+
+    override fun onLaunchDialpad() {
+        startActivity(Intent(applicationContext, DialpadActivity::class.java))
+    }
+
+    override fun onLaunchSettings() {
+        hideKeyboard()
+        startActivity(Intent(applicationContext, SettingsActivity::class.java))
+    }
+
+    override fun onLaunchAbout() {
+        val licenses = LICENSE_GLIDE or LICENSE_INDICATOR_FAST_SCROLL or LICENSE_AUTOFITTEXTVIEW
+        val faqItems = arrayListOf(
+            FAQItem(R.string.faq_1_title, R.string.faq_1_text),
+            FAQItem(R.string.faq_2_title, R.string.faq_2_text),
+            FAQItem(R.string.faq_3_title, R.string.faq_3_text),
+            FAQItem(R.string.faq_9_title_commons, R.string.faq_9_text_commons),
+        )
+        if (resources.getBoolean(R.bool.is_google_play_build)) {
+            faqItems.add(FAQItem(R.string.faq_2_title_commons, R.string.faq_2_text_commons))
+            faqItems.add(FAQItem(R.string.faq_6_title_commons, R.string.faq_6_text_commons))
+        }
+        startAboutActivity(R.string.app_name, licenses, BuildConfig.VERSION_NAME, faqItems, true)
+    }
+
+    override fun onLaunchMoreApps() {
+        launchMoreAppsFromUsIntent()
+    }
+
+    override fun onCreateNewContact() {
+        launchCreateNewContactIntent()
+    }
+
+    override fun onRequestContactsPermission() {
+        handlePermission(PERMISSION_READ_CONTACTS) { granted ->
+            uiState.update { it.copy(hasContactsPermission = granted) }
+            if (granted) refreshContactsAndFavorites()
+        }
+    }
+
+    override fun onRequestCallLogPermission() {
+        handlePermission(PERMISSION_READ_CALL_LOG) { granted ->
+            uiState.update { it.copy(hasCallLogPermission = granted) }
+            if (granted) refreshRecents(loadAll = false)
+        }
+    }
+
+    override fun onDismissOverlayBanner() {
+        config.wasOverlaySnackbarConfirmed = true
+        uiState.update { it.copy(showOverlayBanner = false) }
+    }
+
+    override fun onOpenOverlayPermission() {
+        config.wasOverlaySnackbarConfirmed = true
+        uiState.update { it.copy(showOverlayBanner = false) }
+        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+    }
+
+    override fun onContactClick(contact: Contact) {
+        val current = uiState.value.selectedContactIds
+        if (current.isNotEmpty()) {
+            val next = if (current.contains(contact.rawId)) current - contact.rawId else current + contact.rawId
+            uiState.update { it.copy(selectedContactIds = next) }
+        } else {
+            handleGenericContactClick(contact)
+        }
+    }
+
+    override fun onContactLongClick(contact: Contact) {
+        uiState.update {
+            val next = if (it.selectedContactIds.contains(contact.rawId)) {
+                it.selectedContactIds - contact.rawId
+            } else {
+                it.selectedContactIds + contact.rawId
+            }
+            it.copy(selectedContactIds = next, selectedRecentIds = emptySet())
+        }
+    }
+
+    override fun onContactAvatarClick(contact: Contact) {
+        startContactDetailsIntent(contact)
+    }
+
+    override fun onMoveFavorite(fromIndex: Int, toIndex: Int) {
+        val current = allFavorites.value.toMutableList()
+        if (fromIndex !in current.indices || toIndex !in current.indices) return
+        val moved = current.removeAt(fromIndex)
+        current.add(toIndex, moved)
+        allFavorites.value = current
+        val orderIds = current.map { it.contactId }
+        config.favoritesContactsOrder = Gson().toJson(orderIds)
+        recomputeDisplayedLists()
+    }
+
+    override fun onRecentCallClick(call: RecentCall) {
+        val current = uiState.value.selectedRecentIds
+        if (current.isNotEmpty()) {
+            val next = if (current.contains(call.id)) current - call.id else current + call.id
+            uiState.update { it.copy(selectedRecentIds = next) }
+        } else if (!call.isUnknownNumber) {
+            startCallWithConfirmationCheck(call.phoneNumber, call.name)
+        }
+    }
+
+    override fun onRecentCallLongClick(call: RecentCall) {
+        uiState.update {
+            val next = if (it.selectedRecentIds.contains(call.id)) {
+                it.selectedRecentIds - call.id
+            } else {
+                it.selectedRecentIds + call.id
+            }
+            it.copy(selectedRecentIds = next, selectedContactIds = emptySet())
+        }
+    }
+
+    override fun onRecentAvatarClick(call: RecentCall) {
+        val contact = uiState.value.cachedContacts.find { it.name == call.name && it.doesHavePhoneNumber(call.phoneNumber) }
+        if (contact != null) {
+            startContactDetailsIntent(contact)
+        } else if (!call.isUnknownNumber) {
+            startAddContactIntent(call.phoneNumber)
+        }
+    }
+
+    override fun onRecentItemAction(call: RecentCall, action: RecentItemAction) {
+        when (action) {
+            RecentItemAction.CALL -> startCallWithConfirmationCheck(call.phoneNumber, call.name)
+            RecentItemAction.CALL_SIM_1 -> callContactWithSimWithConfirmationCheck(call.phoneNumber, call.name, useMainSIM = true)
+            RecentItemAction.CALL_SIM_2 -> callContactWithSimWithConfirmationCheck(call.phoneNumber, call.name, useMainSIM = false)
+            RecentItemAction.SEND_SMS -> launchSendSMSIntent(call.phoneNumber)
+            RecentItemAction.VIEW_DETAILS -> {
+                val contact = uiState.value.cachedContacts.find { it.name == call.name && it.doesHavePhoneNumber(call.phoneNumber) }
+                if (contact != null) startContactDetailsIntent(contact)
+            }
+            RecentItemAction.ADD_TO_CONTACT -> startAddContactIntent(call.phoneNumber)
+            RecentItemAction.COPY_NUMBER -> copyToClipboard(call.phoneNumber)
+            RecentItemAction.REMOVE_DEFAULT_SIM -> config.removeCustomSIM("tel:${call.phoneNumber}")
+            RecentItemAction.BLOCK_NUMBER -> ensureBackgroundThread {
+                addBlockedNumber(call.phoneNumber)
+                runOnUiThread { refreshRecents(loadAll = false) }
+            }
+            RecentItemAction.REMOVE -> handlePermission(PERMISSION_WRITE_CALL_LOG) { granted ->
+                if (granted) {
+                    val ids = ArrayList<Int>().apply {
+                        add(call.id)
+                        call.groupedCalls?.mapTo(this) { it.id }
+                    }
+                    recentsHelper.removeRecentCalls(ids) {
+                        runOnUiThread { refreshRecents(loadAll = false) }
+                    }
+                }
+            }
+            RecentItemAction.SHOW_CALL_DETAILS -> Unit
+        }
+    }
+
+    override fun hasCustomSim(telNumber: String): Boolean {
+        return config.getCustomSIM(telNumber) != null
+    }
+
+    override fun onClearSelection() {
+        uiState.update { it.copy(selectedContactIds = emptySet(), selectedRecentIds = emptySet()) }
+    }
+
+    override fun onSelectAllCurrentTab(tab: PhoneTab) {
+        when (tab) {
+            PhoneTab.CONTACTS -> {
+                val ids = uiState.value.contacts.map { it.rawId }.toSet()
+                uiState.update { it.copy(selectedContactIds = ids, selectedRecentIds = emptySet()) }
+            }
+            PhoneTab.FAVORITES -> {
+                val ids = uiState.value.favorites.map { it.rawId }.toSet()
+                uiState.update { it.copy(selectedContactIds = ids, selectedRecentIds = emptySet()) }
+            }
+            PhoneTab.RECENTS -> {
+                val ids = uiState.value.recents.filterIsInstance<RecentCall>().map { it.id }.toSet()
+                uiState.update { it.copy(selectedRecentIds = ids, selectedContactIds = emptySet()) }
+            }
+        }
+    }
+
+    private fun getSelectedContacts(): List<Contact> {
+        val ids = uiState.value.selectedContactIds
+        return (uiState.value.contacts + uiState.value.favorites)
+            .distinctBy { it.rawId }
+            .filter { ids.contains(it.rawId) }
+    }
+
+    private fun getSelectedRecents(): List<RecentCall> {
+        val ids = uiState.value.selectedRecentIds
+        return uiState.value.recents.filterIsInstance<RecentCall>().filter { ids.contains(it.id) }
+    }
+
+    override fun onCallSelectedWithSim(useSimOne: Boolean) {
+        if (currentTab == PhoneTab.RECENTS) {
+            val call = getSelectedRecents().firstOrNull() ?: return
+            callContactWithSimWithConfirmationCheck(call.phoneNumber, call.name, useSimOne)
+        } else {
+            val number = getSelectedContacts().firstOrNull()?.getPrimaryNumber() ?: return
+            callContactWithSim(number, useSimOne)
+        }
+    }
+
+    override fun onRemoveDefaultSimSelected() {
+        val number = if (currentTab == PhoneTab.RECENTS) {
+            getSelectedRecents().firstOrNull()?.phoneNumber
+        } else {
+            getSelectedContacts().firstOrNull()?.getPrimaryNumber()
+        } ?: return
+        config.removeCustomSIM("tel:$number")
+        onClearSelection()
+    }
+
+    override fun onSendSmsSelected() {
+        val recipient = if (currentTab == PhoneTab.RECENTS) {
+            TextUtils.join(";", getSelectedRecents().map { it.phoneNumber })
+        } else {
+            val nums = getSelectedContacts().mapNotNull { c ->
+                c.phoneNumbers.firstOrNull { it.isPrimary }?.normalizedNumber
+                    ?: c.phoneNumbers.firstOrNull()?.normalizedNumber
+            }
+            TextUtils.join(";", nums)
+        }
+        if (recipient.isNotEmpty()) {
+            launchSendSMSIntent(recipient)
+        }
+    }
+
+    override fun onDeleteSelectedContacts() {
+        val selected = getSelectedContacts()
+        if (selected.isEmpty()) return
+        handlePermission(PERMISSION_WRITE_CONTACTS) { granted ->
+            if (granted) {
+                val ids = ArrayList(selected.map { it.rawId })
+                SimpleContactsHelper(this).deleteContactRawIDs(ids) {
+                    runOnUiThread {
+                        onClearSelection()
+                        refreshContactsAndFavorites()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onBlockOrUnblockSelectedContacts() {
+        val contact = getSelectedContacts().firstOrNull() ?: return
+        isContactBlocked(contact) { blocked ->
+            val success = if (blocked) unblockContact(contact) else blockContact(contact)
+            val msgRes = when {
+                blocked && success -> R.string.unblock_contact_success
+                blocked -> R.string.unblock_contact_fail
+                success -> R.string.block_contact_success
+                else -> R.string.block_contact_fail
+            }
+            toast(msgRes)
+            onClearSelection()
+        }
+    }
+
+    @SuppressLint("NewApi")
+    override fun onCreateShortcutSelectedContact() {
+        if (!isOreoPlus()) return
+        val contact = getSelectedContacts().firstOrNull() ?: return
+        val manager = shortcutManager
+        if (manager.isRequestPinShortcutSupported) {
+            SimpleContactsHelper(this).getShortcutImage(contact.photoUri, contact.getNameToDisplay()) { image ->
+                runOnUiThread {
+                    handlePermission(PERMISSION_CALL_PHONE) { hasCallPerm ->
+                        val action = if (hasCallPerm) Intent.ACTION_CALL else Intent.ACTION_DIAL
+                        val intent = Intent(action).apply {
+                            data = Uri.fromParts("tel", contact.getPrimaryNumber(), null)
+                        }
+                        val shortcut = ShortcutInfo.Builder(this, contact.hashCode().toString())
+                            .setShortLabel(contact.getNameToDisplay())
+                            .setIcon(Icon.createWithBitmap(image))
+                            .setIntent(intent)
+                            .build()
+                        manager.requestPinShortcut(shortcut, null)
+                        onClearSelection()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onViewSelectedContactDetails() {
+        if (currentTab == PhoneTab.RECENTS) {
+            val call = getSelectedRecents().firstOrNull() ?: return
+            val contact = uiState.value.cachedContacts.find { it.name == call.name && it.doesHavePhoneNumber(call.phoneNumber) }
+            if (contact != null) startContactDetailsIntent(contact)
+        } else {
+            val contact = getSelectedContacts().firstOrNull() ?: return
+            startContactDetailsIntent(contact)
+        }
+    }
+
+    override fun onAddSelectedRecentToContact() {
+        val call = getSelectedRecents().firstOrNull() ?: return
+        startAddContactIntent(call.phoneNumber)
+    }
+
+    override fun onCopySelectedRecentNumber() {
+        val call = getSelectedRecents().firstOrNull() ?: return
+        copyToClipboard(call.phoneNumber)
+        onClearSelection()
+    }
+
+    override fun onRemoveSelectedRecents() {
+        val callsToRemove = getSelectedRecents()
+        if (callsToRemove.isEmpty()) return
+        handlePermission(PERMISSION_WRITE_CALL_LOG) { granted ->
+            if (granted) {
+                val ids = ArrayList<Int>()
+                callsToRemove.forEach {
+                    ids.add(it.id)
+                    it.groupedCalls?.mapTo(ids) { sub -> sub.id }
+                }
+                recentsHelper.removeRecentCalls(ids) {
+                    runOnUiThread {
+                        onClearSelection()
+                        refreshRecents(loadAll = false)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onBlockSelectedRecents() {
+        val callsToBlock = getSelectedRecents()
+        if (callsToBlock.isEmpty()) return
+        ensureBackgroundThread {
+            callsToBlock.forEach { addBlockedNumber(it.phoneNumber) }
+            runOnUiThread {
+                onClearSelection()
+                refreshRecents(loadAll = false)
+            }
+        }
+    }
+
+    override fun onClearCallHistory() {
+        recentsHelper.removeAllRecentCalls(this) {
+            runOnUiThread {
+                allRecents.value = emptyList()
+                recomputeDisplayedLists()
+            }
+        }
+    }
+
+    override fun onApplySorting(newSorting: Int, customSelected: Boolean) {
+        if (currentTab == PhoneTab.FAVORITES) {
+            config.isCustomOrderSelected = customSelected
+        }
+        if (!customSelected) {
+            config.sorting = newSorting
+            Contact.sorting = newSorting
+        }
+        uiState.update {
+            it.copy(
+                sortingMask = config.sorting,
+                isFavoritesCustomOrder = config.isCustomOrderSelected,
+            )
+        }
+        refreshContactsAndFavorites()
+    }
+
+    override fun onOpenFilterSources() {
+        val helper = ContactsHelper(this)
+        helper.getContactSources { sources ->
+            val counts = sources.map { source ->
+                source.copy(count = allContacts.value.count { it.source == source.name })
+            }
+            val visible = getVisibleContactSources().toSet()
+            runOnUiThread {
+                uiState.update {
+                    it.copy(
+                        availableSources = counts,
+                        selectedSourceKeys = visible,
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onApplyFilterSources(selectedSources: List<ContactSource>) {
+        val allSources = uiState.value.availableSources
+        val ignored = allSources.filter { it !in selectedSources }.map {
+            if (it.type == SMT_PRIVATE) SMT_PRIVATE else it.getFullIdentifier()
+        }.toHashSet()
+        config.ignoredContactSources = ignored
+        refreshAllData()
+    }
+
+    override fun onChangeFavoritesViewType(viewType: Int) {
+        config.viewType = viewType
+        uiState.update { it.copy(favoritesViewType = viewType) }
+    }
+
+    override fun onChangeFavoritesGridColumns(columns: Int) {
+        config.contactsGridColumnCount = columns
+        uiState.update { it.copy(favoritesGridColumns = columns) }
     }
 }

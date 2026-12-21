@@ -3,40 +3,33 @@ package org.fossify.phone.activities
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.view.Menu
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import org.fossify.commons.activities.ManageBlockedNumbersActivity
 import org.fossify.commons.dialogs.ChangeDateTimeFormatDialog
-import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.extensions.baseConfig
-import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getFontSizeText
-import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.toast
-import org.fossify.commons.extensions.updateTextColors
-import org.fossify.commons.extensions.viewBinding
-import org.fossify.commons.helpers.FONT_SIZE_EXTRA_LARGE
-import org.fossify.commons.helpers.FONT_SIZE_LARGE
-import org.fossify.commons.helpers.FONT_SIZE_MEDIUM
-import org.fossify.commons.helpers.FONT_SIZE_SMALL
-import org.fossify.commons.helpers.NavigationIcon
 import org.fossify.commons.helpers.ON_CLICK_CALL_CONTACT
-import org.fossify.commons.helpers.ON_CLICK_VIEW_CONTACT
 import org.fossify.commons.helpers.TAB_CALL_HISTORY
 import org.fossify.commons.helpers.TAB_CONTACTS
 import org.fossify.commons.helpers.TAB_FAVORITES
-import org.fossify.commons.helpers.TAB_LAST_USED
 import org.fossify.commons.helpers.isNougatPlus
 import org.fossify.commons.helpers.isQPlus
 import org.fossify.commons.helpers.isTiramisuPlus
-import org.fossify.commons.models.RadioItem
 import org.fossify.phone.R
-import org.fossify.phone.databinding.ActivitySettingsBinding
-import org.fossify.phone.dialogs.ExportCallHistoryDialog
-import org.fossify.phone.dialogs.ManageVisibleTabsDialog
+import org.fossify.phone.compose.screens.SettingsScreen
+import org.fossify.phone.compose.screens.SettingsScreenActions
+import org.fossify.phone.compose.screens.SettingsScreenState
+import org.fossify.phone.compose.theme.PhoneLiquidTheme
 import org.fossify.phone.extensions.canLaunchAccountsConfiguration
 import org.fossify.phone.extensions.config
 import org.fossify.phone.extensions.launchAccountsConfiguration
@@ -45,7 +38,7 @@ import org.fossify.phone.models.RecentCall
 import java.util.Locale
 import kotlin.system.exitProcess
 
-class SettingsActivity : SimpleActivity() {
+class SettingsActivity : SimpleActivity(), SettingsScreenActions {
     companion object {
         private const val CALL_HISTORY_FILE_TYPE = "application/json"
         private val IMPORT_CALL_HISTORY_FILE_TYPES = buildList {
@@ -57,7 +50,9 @@ class SettingsActivity : SimpleActivity() {
         }
     }
 
-    private val binding by viewBinding(ActivitySettingsBinding::inflate)
+    private val themeVersion = MutableStateFlow(0)
+    private val uiState = MutableStateFlow(SettingsScreenState())
+
     private val getContent =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
@@ -66,183 +61,65 @@ class SettingsActivity : SimpleActivity() {
             }
         }
 
-    private val saveDocument = registerForActivityResult(ActivityResultContracts.CreateDocument(CALL_HISTORY_FILE_TYPE)) { uri ->
-        if (uri != null) {
-            toast(R.string.exporting)
-            RecentsHelper(this).getRecentCalls(queryLimit = Int.MAX_VALUE) { recents ->
-                exportCallHistory(recents, uri)
+    private val saveDocument =
+        registerForActivityResult(ActivityResultContracts.CreateDocument(CALL_HISTORY_FILE_TYPE)) { uri ->
+            if (uri != null) {
+                toast(R.string.exporting)
+                RecentsHelper(this).getRecentCalls(queryLimit = Int.MAX_VALUE) { recents ->
+                    exportCallHistory(recents, uri)
+                }
             }
         }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(binding.root)
-        setupOptionsMenu()
-        refreshMenuItems()
+        enableEdgeToEdge()
 
-        binding.apply {
-            setupEdgeToEdge(padBottomSystem = listOf(settingsNestedScrollview))
-            setupMaterialScrollListener(binding.settingsNestedScrollview, binding.settingsAppbar)
+        syncStateFromConfig()
+
+        setContent {
+            val tv by themeVersion.collectAsStateWithLifecycle()
+            val state by uiState.collectAsStateWithLifecycle()
+
+            PhoneLiquidTheme(themeVersion = tv) {
+                SettingsScreen(state = state, actions = this)
+            }
         }
     }
 
     override fun onResume() {
         super.onResume()
-        setupTopAppBar(binding.settingsAppbar, NavigationIcon.Arrow)
-
-        setupCustomizeColors()
-        setupUseEnglish()
-        setupLanguage()
-        setupManageBlockedNumbers()
-        setupManageSpeedDial()
-        setupChangeDateTimeFormat()
-        setupFontSize()
-        setupManageShownTabs()
-        setupDefaultTab()
-        setupOnContactClick()
-        setupDialPadOpen()
-        setupGroupSubsequentCalls()
-        setupStartNameWithSurname()
-        setupFormatPhoneNumbers()
-        setupDialpadVibrations()
-        setupDialpadNumbers()
-        setupDialpadBeeps()
-        setupShowCallConfirmation()
-        setupDisableProximitySensor()
-        setupDisableSwipeToAnswer()
-        setupAlwaysShowFullscreen()
-        setupCallsExport()
-        setupCallsImport()
-        updateTextColors(binding.settingsHolder)
-
-        binding.apply {
-            arrayOf(
-                settingsColorCustomizationSectionLabel,
-                settingsGeneralSettingsLabel,
-                settingsStartupLabel,
-                settingsCallsLabel,
-                settingsDialpadSectionLabel,
-                settingsMigrationSectionLabel
-            ).forEach {
-                it.setTextColor(getProperPrimaryColor())
-            }
-        }
+        themeVersion.update { it + 1 }
+        syncStateFromConfig()
     }
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        updateMenuItemColors(menu)
-        return super.onCreateOptionsMenu(menu)
-    }
-
-    private fun setupOptionsMenu() {
-        binding.settingsToolbar.setOnMenuItemClickListener { menuItem ->
-            when (menuItem.itemId) {
-                R.id.calling_accounts -> launchAccountsConfiguration()
-                else -> return@setOnMenuItemClickListener false
-            }
-            return@setOnMenuItemClickListener true
-        }
-    }
-
-    private fun refreshMenuItems() {
-        binding.settingsToolbar.menu.apply {
-            findItem(R.id.calling_accounts).isVisible = canLaunchAccountsConfiguration()
-        }
-    }
-
-    private fun setupCustomizeColors() {
-        binding.settingsColorCustomizationHolder.setOnClickListener {
-            startCustomizationActivity()
-        }
-    }
-
-    private fun setupUseEnglish() {
-        binding.apply {
-            settingsUseEnglishHolder.beVisibleIf((config.wasUseEnglishToggled || Locale.getDefault().language != "en") && !isTiramisuPlus())
-            settingsUseEnglish.isChecked = config.useEnglish
-            settingsUseEnglishHolder.setOnClickListener {
-                settingsUseEnglish.toggle()
-                config.useEnglish = settingsUseEnglish.isChecked
-                exitProcess(0)
-            }
-        }
-    }
-
-    private fun setupLanguage() {
-        binding.apply {
-            settingsLanguage.text = Locale.getDefault().displayLanguage
-            settingsLanguageHolder.beVisibleIf(isTiramisuPlus())
-            settingsLanguageHolder.setOnClickListener {
-                launchChangeAppLanguageIntent()
-            }
-        }
-    }
-
-    private fun setupManageBlockedNumbers() {
-        binding.apply {
-            settingsManageBlockedNumbersLabel.text = getString(R.string.manage_blocked_numbers)
-            settingsManageBlockedNumbersHolder.beVisibleIf(isNougatPlus())
-            settingsManageBlockedNumbersHolder.setOnClickListener {
-                Intent(this@SettingsActivity, ManageBlockedNumbersActivity::class.java).apply {
-                    startActivity(this)
-                }
-            }
-        }
-    }
-
-    private fun setupManageSpeedDial() {
-        binding.settingsManageSpeedDialHolder.setOnClickListener {
-            Intent(this, ManageSpeedDialActivity::class.java).apply {
-                startActivity(this)
-            }
-        }
-    }
-
-    private fun setupChangeDateTimeFormat() {
-        binding.settingsChangeDateTimeFormatHolder.setOnClickListener {
-            ChangeDateTimeFormatDialog(this) {}
-        }
-    }
-
-    private fun setupFontSize() {
-        binding.settingsFontSize.text = getFontSizeText()
-        binding.settingsFontSizeHolder.setOnClickListener {
-            val items = arrayListOf(
-                RadioItem(FONT_SIZE_SMALL, getString(R.string.small)),
-                RadioItem(FONT_SIZE_MEDIUM, getString(R.string.medium)),
-                RadioItem(FONT_SIZE_LARGE, getString(R.string.large)),
-                RadioItem(FONT_SIZE_EXTRA_LARGE, getString(R.string.extra_large))
-            )
-
-            RadioGroupDialog(this@SettingsActivity, items, config.fontSize) {
-                config.fontSize = it as Int
-                binding.settingsFontSize.text = getFontSizeText()
-            }
-        }
-    }
-
-    private fun setupManageShownTabs() {
-        binding.settingsManageTabsHolder.setOnClickListener {
-            ManageVisibleTabsDialog(this)
-        }
-    }
-
-    private fun setupDefaultTab() {
-        binding.settingsDefaultTab.text = getDefaultTabText()
-        binding.settingsDefaultTabHolder.setOnClickListener {
-            val items = arrayListOf(
-                RadioItem(TAB_CONTACTS, getString(R.string.contacts_tab)),
-                RadioItem(TAB_FAVORITES, getString(R.string.favorites_tab)),
-                RadioItem(TAB_CALL_HISTORY, getString(R.string.call_history_tab)),
-                RadioItem(TAB_LAST_USED, getString(R.string.last_used_tab))
-            )
-
-            RadioGroupDialog(this@SettingsActivity, items, config.defaultTab) {
-                config.defaultTab = it as Int
-                binding.settingsDefaultTab.text = getDefaultTabText()
-            }
-        }
+    private fun syncStateFromConfig() {
+        uiState.value = SettingsScreenState(
+            canLaunchAccountsConfiguration = canLaunchAccountsConfiguration(),
+            showUseEnglish = (config.wasUseEnglishToggled || Locale.getDefault().language != "en") && !isTiramisuPlus(),
+            useEnglish = config.useEnglish,
+            showLanguage = isTiramisuPlus(),
+            languageName = Locale.getDefault().displayLanguage,
+            showBlockedNumbers = isNougatPlus(),
+            fontSizeValue = config.fontSize,
+            fontSizeText = getFontSizeText(),
+            startNameWithSurname = config.startNameWithSurname,
+            formatPhoneNumbers = config.formatPhoneNumbers,
+            visibleTabsMask = config.showTabs,
+            defaultTabValue = config.defaultTab,
+            defaultTabText = getDefaultTabText(),
+            onContactClickValue = config.onContactClick,
+            onContactClickText = getOnContactClickText(),
+            openDialpadAtLaunch = config.openDialPadAtLaunch,
+            groupSubsequentCalls = config.groupSubsequentCalls,
+            showCallConfirmation = config.showCallConfirmation,
+            disableProximitySensor = config.disableProximitySensor,
+            disableSwipeToAnswer = config.disableSwipeToAnswer,
+            alwaysShowFullscreen = config.alwaysShowFullscreen,
+            hideDialpadNumbers = config.hideDialpadNumbers,
+            dialpadVibration = config.dialpadVibration,
+            dialpadBeeps = config.dialpadBeeps,
+        )
     }
 
     private fun getDefaultTabText() = getString(
@@ -254,149 +131,12 @@ class SettingsActivity : SimpleActivity() {
         }
     )
 
-    private fun setupOnContactClick() {
-        binding.settingsOnContactClick.text = getOnContactClickText()
-        binding.settingsOnContactClickHolder.setOnClickListener {
-            val items = arrayListOf(
-                RadioItem(ON_CLICK_CALL_CONTACT, getString(org.fossify.commons.R.string.call_contact)),
-                RadioItem(ON_CLICK_VIEW_CONTACT, getString(org.fossify.commons.R.string.view_contact))
-            )
-
-            RadioGroupDialog(this@SettingsActivity, items, config.onContactClick) {
-                config.onContactClick = it as Int
-                binding.settingsOnContactClick.text = getOnContactClickText()
-            }
-        }
-    }
-
     private fun getOnContactClickText() = getString(
         when (config.onContactClick) {
             ON_CLICK_CALL_CONTACT -> org.fossify.commons.R.string.call_contact
             else -> org.fossify.commons.R.string.view_contact
         }
     )
-
-    private fun setupDialPadOpen() {
-        binding.apply {
-            settingsOpenDialpadAtLaunch.isChecked = config.openDialPadAtLaunch
-            settingsOpenDialpadAtLaunchHolder.setOnClickListener {
-                settingsOpenDialpadAtLaunch.toggle()
-                config.openDialPadAtLaunch = settingsOpenDialpadAtLaunch.isChecked
-            }
-        }
-    }
-
-    private fun setupGroupSubsequentCalls() {
-        binding.apply {
-            settingsGroupSubsequentCalls.isChecked = config.groupSubsequentCalls
-            settingsGroupSubsequentCallsHolder.setOnClickListener {
-                settingsGroupSubsequentCalls.toggle()
-                config.groupSubsequentCalls = settingsGroupSubsequentCalls.isChecked
-            }
-        }
-    }
-
-    private fun setupStartNameWithSurname() {
-        binding.apply {
-            settingsStartNameWithSurname.isChecked = config.startNameWithSurname
-            settingsStartNameWithSurnameHolder.setOnClickListener {
-                settingsStartNameWithSurname.toggle()
-                config.startNameWithSurname = settingsStartNameWithSurname.isChecked
-            }
-        }
-    }
-
-    private fun setupFormatPhoneNumbers() {
-        binding.settingsFormatPhoneNumbers.isChecked = config.formatPhoneNumbers
-        binding.settingsFormatPhoneNumbersHolder.setOnClickListener {
-            binding.settingsFormatPhoneNumbers.toggle()
-            config.formatPhoneNumbers = binding.settingsFormatPhoneNumbers.isChecked
-        }
-    }
-
-    private fun setupDialpadVibrations() {
-        binding.apply {
-            settingsDialpadVibration.isChecked = config.dialpadVibration
-            settingsDialpadVibrationHolder.setOnClickListener {
-                settingsDialpadVibration.toggle()
-                config.dialpadVibration = settingsDialpadVibration.isChecked
-            }
-        }
-    }
-
-    private fun setupDialpadNumbers() {
-        binding.apply {
-            settingsHideDialpadNumbers.isChecked = config.hideDialpadNumbers
-            settingsHideDialpadNumbersHolder.setOnClickListener {
-                settingsHideDialpadNumbers.toggle()
-                config.hideDialpadNumbers = settingsHideDialpadNumbers.isChecked
-            }
-        }
-    }
-
-    private fun setupDialpadBeeps() {
-        binding.apply {
-            settingsDialpadBeeps.isChecked = config.dialpadBeeps
-            settingsDialpadBeepsHolder.setOnClickListener {
-                settingsDialpadBeeps.toggle()
-                config.dialpadBeeps = settingsDialpadBeeps.isChecked
-            }
-        }
-    }
-
-    private fun setupShowCallConfirmation() {
-        binding.apply {
-            settingsShowCallConfirmation.isChecked = config.showCallConfirmation
-            settingsShowCallConfirmationHolder.setOnClickListener {
-                settingsShowCallConfirmation.toggle()
-                config.showCallConfirmation = settingsShowCallConfirmation.isChecked
-            }
-        }
-    }
-
-    private fun setupDisableProximitySensor() {
-        binding.apply {
-            settingsDisableProximitySensor.isChecked = config.disableProximitySensor
-            settingsDisableProximitySensorHolder.setOnClickListener {
-                settingsDisableProximitySensor.toggle()
-                config.disableProximitySensor = settingsDisableProximitySensor.isChecked
-            }
-        }
-    }
-
-    private fun setupDisableSwipeToAnswer() {
-        binding.apply {
-            settingsDisableSwipeToAnswer.isChecked = config.disableSwipeToAnswer
-            settingsDisableSwipeToAnswerHolder.setOnClickListener {
-                settingsDisableSwipeToAnswer.toggle()
-                config.disableSwipeToAnswer = settingsDisableSwipeToAnswer.isChecked
-            }
-        }
-    }
-
-    private fun setupAlwaysShowFullscreen() {
-        binding.apply {
-            settingsAlwaysShowFullscreen.isChecked = config.alwaysShowFullscreen
-            settingsAlwaysShowFullscreenHolder.setOnClickListener {
-                settingsAlwaysShowFullscreen.toggle()
-                config.alwaysShowFullscreen = settingsAlwaysShowFullscreen.isChecked
-            }
-        }
-    }
-
-    private fun setupCallsExport() {
-        binding.settingsExportCallsHolder.setOnClickListener {
-            ExportCallHistoryDialog(this) { filename ->
-                saveDocument.launch("$filename.json")
-            }
-        }
-    }
-
-    private fun setupCallsImport() {
-        binding.settingsImportCallsHolder.setOnClickListener {
-            getContent.launch(IMPORT_CALL_HISTORY_FILE_TYPES.toTypedArray())
-        }
-    }
 
     private fun importCallHistory(uri: Uri) {
         try {
@@ -429,7 +169,6 @@ class SettingsActivity : SimpleActivity() {
         } else {
             try {
                 val outputStream = contentResolver.openOutputStream(uri)!!
-
                 val jsonString = Json.encodeToString(recents)
                 outputStream.use {
                     it.write(jsonString.toByteArray())
@@ -439,5 +178,115 @@ class SettingsActivity : SimpleActivity() {
                 showErrorToast(e)
             }
         }
+    }
+
+    // SettingsScreenActions
+    override fun onNavigateBack() = finish()
+
+    override fun onLaunchAccountsConfiguration() = launchAccountsConfiguration()
+
+    override fun onCustomizeColors() = startCustomizationActivity()
+
+    override fun onToggleUseEnglish(enabled: Boolean) {
+        config.useEnglish = enabled
+        exitProcess(0)
+    }
+
+    override fun onChangeLanguage() = launchChangeAppLanguageIntent()
+
+    override fun onManageBlockedNumbers() {
+        startActivity(Intent(this, ManageBlockedNumbersActivity::class.java))
+    }
+
+    override fun onChangeDateTimeFormat() {
+        ChangeDateTimeFormatDialog(this) {}
+    }
+
+    override fun onSelectFontSize(fontSize: Int) {
+        config.fontSize = fontSize
+        themeVersion.update { it + 1 }
+        syncStateFromConfig()
+    }
+
+    override fun onToggleStartNameWithSurname(enabled: Boolean) {
+        config.startNameWithSurname = enabled
+        syncStateFromConfig()
+    }
+
+    override fun onToggleFormatPhoneNumbers(enabled: Boolean) {
+        config.formatPhoneNumbers = enabled
+        syncStateFromConfig()
+    }
+
+    override fun onSaveVisibleTabs(mask: Int) {
+        config.showTabs = mask
+        syncStateFromConfig()
+    }
+
+    override fun onSelectDefaultTab(tab: Int) {
+        config.defaultTab = tab
+        syncStateFromConfig()
+    }
+
+    override fun onSelectOnContactClick(action: Int) {
+        config.onContactClick = action
+        syncStateFromConfig()
+    }
+
+    override fun onToggleOpenDialpadAtLaunch(enabled: Boolean) {
+        config.openDialPadAtLaunch = enabled
+        syncStateFromConfig()
+    }
+
+    override fun onToggleGroupSubsequentCalls(enabled: Boolean) {
+        config.groupSubsequentCalls = enabled
+        syncStateFromConfig()
+    }
+
+    override fun onToggleShowCallConfirmation(enabled: Boolean) {
+        config.showCallConfirmation = enabled
+        syncStateFromConfig()
+    }
+
+    override fun onToggleDisableProximitySensor(enabled: Boolean) {
+        config.disableProximitySensor = enabled
+        syncStateFromConfig()
+    }
+
+    override fun onToggleDisableSwipeToAnswer(enabled: Boolean) {
+        config.disableSwipeToAnswer = enabled
+        syncStateFromConfig()
+    }
+
+    override fun onToggleAlwaysShowFullscreen(enabled: Boolean) {
+        config.alwaysShowFullscreen = enabled
+        syncStateFromConfig()
+    }
+
+    override fun onManageSpeedDial() {
+        startActivity(Intent(this, ManageSpeedDialActivity::class.java))
+    }
+
+    override fun onToggleHideDialpadNumbers(enabled: Boolean) {
+        config.hideDialpadNumbers = enabled
+        syncStateFromConfig()
+    }
+
+    override fun onToggleDialpadVibration(enabled: Boolean) {
+        config.dialpadVibration = enabled
+        syncStateFromConfig()
+    }
+
+    override fun onToggleDialpadBeeps(enabled: Boolean) {
+        config.dialpadBeeps = enabled
+        syncStateFromConfig()
+    }
+
+    override fun onExportCallHistory(filename: String) {
+        saveDocument.launch("$filename.json")
+    }
+
+    override fun onImportCallHistory() {
+        getContent.launch(IMPORT_CALL_HISTORY_FILE_TYPES.toTypedArray())
     }
 }

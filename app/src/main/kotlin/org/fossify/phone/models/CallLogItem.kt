@@ -10,7 +10,11 @@ sealed class CallLogItem {
 
     fun getItemId(): Int {
         return when (this) {
-            is Date -> -(timestamp / (DAY_SECONDS * 1000L)).toInt()
+            is Date -> {
+                val hash = dayCode.hashCode()
+                val positive = if (hash == Int.MIN_VALUE) 1 else kotlin.math.abs(hash).coerceAtLeast(1)
+                -positive
+            }
             is RecentCall -> id
         }
     }

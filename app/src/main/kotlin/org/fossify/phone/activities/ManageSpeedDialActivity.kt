@@ -1,113 +1,109 @@
 package org.fossify.phone.activities
 
 import android.os.Bundle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.gson.Gson
-import org.fossify.commons.dialogs.RadioGroupDialog
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import org.fossify.commons.extensions.getMyContactsCursor
-import org.fossify.commons.extensions.getPhoneNumberTypeText
-import org.fossify.commons.extensions.updateTextColors
-import org.fossify.commons.extensions.viewBinding
 import org.fossify.commons.helpers.ContactsHelper
 import org.fossify.commons.helpers.MyContactsContentProvider
-import org.fossify.commons.helpers.NavigationIcon
 import org.fossify.commons.models.PhoneNumber
-import org.fossify.commons.models.RadioItem
 import org.fossify.commons.models.contacts.Contact
-import org.fossify.phone.adapters.SpeedDialAdapter
-import org.fossify.phone.databinding.ActivityManageSpeedDialBinding
-import org.fossify.phone.dialogs.SelectContactDialog
+import org.fossify.phone.compose.screens.ManageSpeedDialScreen
+import org.fossify.phone.compose.screens.ManageSpeedDialScreenState
+import org.fossify.phone.compose.theme.PhoneLiquidTheme
 import org.fossify.phone.extensions.config
-import org.fossify.phone.interfaces.RemoveSpeedDialListener
 import org.fossify.phone.models.SpeedDial
 
-class ManageSpeedDialActivity : SimpleActivity(), RemoveSpeedDialListener {
-    private val binding by viewBinding(ActivityManageSpeedDialBinding::inflate)
-
-    private var allContacts = mutableListOf<Contact>()
-    private var speedDialValues = mutableListOf<SpeedDial>()
+class ManageSpeedDialActivity : SimpleActivity() {
+    private val themeVersion = MutableStateFlow(0)
+    private val uiState = MutableStateFlow(ManageSpeedDialScreenState())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(binding.root)
+        enableEdgeToEdge()
 
-        binding.apply {
-            setupEdgeToEdge(padBottomSystem = listOf(manageSpeedDialScrollview))
-            setupMaterialScrollListener(binding.manageSpeedDialScrollview, binding.manageSpeedDialAppbar)
+        uiState.value = ManageSpeedDialScreenState(
+            speedDialValues = config.getSpeedDialValues().toList(),
+        )
 
+        setContent {
+            val tv by themeVersion.collectAsStateWithLifecycle()
+            val state by uiState.collectAsStateWithLifecycle()
+
+            PhoneLiquidTheme(themeVersion = tv) {
+                ManageSpeedDialScreen(
+                    state = state,
+                    onNavigateBack = { finish() },
+                    onAssignSpeedDial = { slotId, displayName, phoneNumber ->
+                        assignSpeedDial(slotId, displayName, phoneNumber)
+                    },
+                    onRemoveSpeedDial = { slotId ->
+                        removeSpeedDialSlot(slotId)
+                    },
+                )
+            }
         }
-
-        speedDialValues = config.getSpeedDialValues()
-        updateAdapter()
 
         ContactsHelper(this).getContacts(showOnlyContactsWithNumbers = true) { contacts ->
-            allContacts.addAll(contacts)
-
+            val combined = ArrayList<Contact>(contacts)
             val privateCursor = getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true)
             val privateContacts = MyContactsContentProvider.getContacts(this, privateCursor)
-            allContacts.addAll(privateContacts)
-            allContacts.sort()
+            combined.addAll(privateContacts)
+            combined.sort()
+            uiState.update { it.copy(allContacts = combined) }
         }
-
-        updateTextColors(binding.manageSpeedDialScrollview)
     }
 
     override fun onResume() {
         super.onResume()
-        setupTopAppBar(binding.manageSpeedDialAppbar, NavigationIcon.Arrow)
+        themeVersion.update { it + 1 }
     }
 
     override fun onStop() {
         super.onStop()
-        config.speedDial = Gson().toJson(speedDialValues)
+        config.speedDial = Gson().toJson(uiState.value.speedDialValues)
     }
 
-    private fun updateAdapter() {
-        SpeedDialAdapter(this, speedDialValues, this, binding.speedDialList) { any ->
-            val clickedContact = any as SpeedDial
-            if (allContacts.isEmpty()) {
-                return@SpeedDialAdapter
-            }
-
-            SelectContactDialog(this, allContacts) { selectedContact ->
-                if (selectedContact.phoneNumbers.size > 1) {
-                    val radioItems = selectedContact.phoneNumbers.mapIndexed { index, item ->
-                        RadioItem(index, "${item.value} (${getPhoneNumberTypeText(item.type, item.label)})", item)
-                    }
-                    val userPhoneNumbersList = selectedContact.phoneNumbers.map { it.value }
-                    val checkedItemId = userPhoneNumbersList.indexOf(clickedContact.number)
-                    RadioGroupDialog(this, ArrayList(radioItems), checkedItemId = checkedItemId) { selectedValue ->
-                        val selectedNumber = selectedValue as PhoneNumber
-                        speedDialValues.first { it.id == clickedContact.id }.apply {
-                            displayName = selectedContact.getNameToDisplay()
-                            number = selectedNumber.value
-                            type = selectedNumber.type
-                            label = selectedNumber.label
-                        }
-                        updateAdapter()
-                    }
+    private fun assignSpeedDial(slotId: Int, displayName: String, phoneNumber: PhoneNumber) {
+        uiState.update { current ->
+            val updated = current.speedDialValues.map { slot ->
+                if (slot.id == slotId) {
+                    slot.copy(
+                        displayName = displayName,
+                        number = phoneNumber.value,
+                        type = phoneNumber.type,
+                        label = phoneNumber.label,
+                    )
                 } else {
-                    speedDialValues.first { it.id == clickedContact.id }.apply {
-                        displayName = selectedContact.getNameToDisplay()
-                        number = selectedContact.phoneNumbers.first().value
-                    }
-                    updateAdapter()
+                    slot
                 }
-
             }
-        }.apply {
-            binding.speedDialList.adapter = this
+            config.speedDial = Gson().toJson(updated)
+            current.copy(speedDialValues = updated)
         }
     }
 
-    override fun removeSpeedDial(ids: ArrayList<Int>) {
-        ids.forEach { dialId ->
-            speedDialValues.first { it.id == dialId }.apply {
-                displayName = ""
-                number = ""
-                type = null
-                label = null
+    private fun removeSpeedDialSlot(slotId: Int) {
+        uiState.update { current ->
+            val updated = current.speedDialValues.map { slot ->
+                if (slot.id == slotId) {
+                    slot.copy(
+                        displayName = "",
+                        number = "",
+                        type = null,
+                        label = null,
+                    )
+                } else {
+                    slot
+                }
             }
+            config.speedDial = Gson().toJson(updated)
+            current.copy(speedDialValues = updated)
         }
-        updateAdapter()
     }
 }

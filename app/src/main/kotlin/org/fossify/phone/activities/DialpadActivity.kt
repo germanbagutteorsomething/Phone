@@ -1,59 +1,36 @@
 package org.fossify.phone.activities
 
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.provider.Telephony.Sms.Intents.SECRET_CODE_ACTION
 import android.telephony.TelephonyManager
-import android.util.TypedValue
-import android.view.KeyEvent
-import android.view.MotionEvent
-import android.view.View
-import android.view.ViewConfiguration
-import androidx.core.content.res.ResourcesCompat
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
 import androidx.core.net.toUri
-import androidx.core.view.isVisible
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.fossify.commons.extensions.applyColorFilter
-import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.checkAppSideloading
-import org.fossify.commons.extensions.getColorStateList
-import org.fossify.commons.extensions.getColoredDrawableWithColor
-import org.fossify.commons.extensions.getContrastColor
 import org.fossify.commons.extensions.getMyContactsCursor
-import org.fossify.commons.extensions.getProperPrimaryColor
-import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.isDefaultDialer
 import org.fossify.commons.extensions.normalizeString
-import org.fossify.commons.extensions.onTextChangeListener
-import org.fossify.commons.extensions.performHapticFeedback
-import org.fossify.commons.extensions.updateTextColors
-import org.fossify.commons.extensions.value
-import org.fossify.commons.extensions.viewBinding
 import org.fossify.commons.helpers.ContactsHelper
 import org.fossify.commons.helpers.KeypadHelper
-import org.fossify.commons.helpers.LOWER_ALPHA_INT
 import org.fossify.commons.helpers.MyContactsContentProvider
-import org.fossify.commons.helpers.NavigationIcon
 import org.fossify.commons.helpers.REQUEST_CODE_SET_DEFAULT_DIALER
 import org.fossify.commons.helpers.isOreoPlus
 import org.fossify.commons.models.contacts.Contact
-import org.fossify.phone.R
-import org.fossify.phone.adapters.ContactsAdapter
-import org.fossify.phone.databinding.ActivityDialpadBinding
-import org.fossify.phone.extensions.addCharacter
+import org.fossify.phone.compose.screens.DialpadScreen
+import org.fossify.phone.compose.screens.DialpadScreenState
+import org.fossify.phone.compose.theme.PhoneLiquidTheme
 import org.fossify.phone.extensions.areMultipleSIMsAvailable
-import org.fossify.phone.extensions.boundingBox
 import org.fossify.phone.extensions.config
-import org.fossify.phone.extensions.disableKeyboard
-import org.fossify.phone.extensions.getKeyEvent
-import org.fossify.phone.extensions.setupWithContacts
 import org.fossify.phone.extensions.startAddContactIntent
 import org.fossify.phone.extensions.startCallWithConfirmationCheck
 import org.fossify.phone.extensions.startContactDetailsIntent
@@ -62,20 +39,18 @@ import org.fossify.phone.helpers.RecentsHelper
 import org.fossify.phone.helpers.ToneGeneratorHelper
 import org.fossify.phone.models.SpeedDial
 import java.util.Locale
-import kotlin.math.roundToInt
 
 class DialpadActivity : SimpleActivity() {
-    private val binding by viewBinding(ActivityDialpadBinding::inflate)
-
     private var allContacts = ArrayList<Contact>()
     private var speedDialValues = ArrayList<SpeedDial>()
     private var privateCursor: Cursor? = null
     private var toneGeneratorHelper: ToneGeneratorHelper? = null
-    private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
-    private val longPressHandler = Handler(Looper.getMainLooper())
     private val pressedKeys = mutableSetOf<Char>()
-
     private var hasRussianLocale = false
+
+    private val themeVersion = MutableStateFlow(0)
+    private val uiState = MutableStateFlow(DialpadScreenState())
+
     private val russianCharsMap by lazy {
         hashMapOf(
             'а' to 2, 'б' to 2, 'в' to 2, 'г' to 2,
@@ -85,200 +60,103 @@ class DialpadActivity : SimpleActivity() {
             'р' to 6, 'с' to 6, 'т' to 6, 'у' to 6,
             'ф' to 7, 'х' to 7, 'ц' to 7, 'ч' to 7,
             'ш' to 8, 'щ' to 8, 'ъ' to 8, 'ы' to 8,
-            'ь' to 9, 'э' to 9, 'ю' to 9, 'я' to 9
+            'ь' to 9, 'э' to 9, 'ю' to 9, 'я' to 9,
         )
     }
 
-    @Suppress("LongMethod")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(binding.root)
-        hasRussianLocale = Locale.getDefault().language == "ru"
-
-        binding.apply {
-            setupEdgeToEdge(
-                padBottomImeAndSystem = listOf(dialpadList, dialpadHolder)
-            )
-            setupMaterialScrollListener(binding.dialpadList, binding.dialpadAppbar)
-        }
+        enableEdgeToEdge()
 
         if (checkAppSideloading()) {
             return
         }
 
-        binding.dialpadWrapper.apply {
-            if (config.hideDialpadNumbers) {
-                dialpad1Holder.isVisible = false
-                dialpad2Holder.isVisible = false
-                dialpad3Holder.isVisible = false
-                dialpad4Holder.isVisible = false
-                dialpad5Holder.isVisible = false
-                dialpad6Holder.isVisible = false
-                dialpad7Holder.isVisible = false
-                dialpad8Holder.isVisible = false
-                dialpad9Holder.isVisible = false
-                dialpadPlusHolder.isVisible = true
-                dialpad0Holder.visibility = View.INVISIBLE
-            }
-
-            arrayOf(
-                dialpad0Holder,
-                dialpad1Holder,
-                dialpad2Holder,
-                dialpad3Holder,
-                dialpad4Holder,
-                dialpad5Holder,
-                dialpad6Holder,
-                dialpad7Holder,
-                dialpad8Holder,
-                dialpad9Holder,
-                dialpadPlusHolder,
-                dialpadAsteriskHolder,
-                dialpadHashtagHolder
-            ).forEach {
-                it.background =
-                    ResourcesCompat.getDrawable(resources, R.drawable.pill_background, theme)
-                it.background?.alpha = LOWER_ALPHA_INT
-            }
-        }
-
-        setupOptionsMenu()
+        hasRussianLocale = Locale.getDefault().language == "ru"
         speedDialValues = config.getSpeedDialValues()
         privateCursor = getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true)
-
         toneGeneratorHelper = ToneGeneratorHelper(this, DIALPAD_TONE_LENGTH_MS)
 
-        binding.dialpadWrapper.apply {
-            if (hasRussianLocale) {
-                dialpad2Letters.append("\nАБВГ")
-                dialpad3Letters.append("\nДЕЁЖЗ")
-                dialpad4Letters.append("\nИЙКЛ")
-                dialpad5Letters.append("\nМНОП")
-                dialpad6Letters.append("\nРСТУ")
-                dialpad7Letters.append("\nФХЦЧ")
-                dialpad8Letters.append("\nШЩЪЫ")
-                dialpad9Letters.append("\nЬЭЮЯ")
+        uiState.value = DialpadScreenState(
+            hideNumbers = config.hideDialpadNumbers,
+            hasRussianLocale = hasRussianLocale,
+            enableVibration = config.dialpadVibration,
+        )
 
-                val fontSize = resources.getDimension(R.dimen.small_text_size)
-                arrayOf(
-                    dialpad2Letters,
-                    dialpad3Letters,
-                    dialpad4Letters,
-                    dialpad5Letters,
-                    dialpad6Letters,
-                    dialpad7Letters,
-                    dialpad8Letters,
-                    dialpad9Letters
-                ).forEach {
-                    it.setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize)
-                }
+        setContent {
+            val tv by themeVersion.collectAsStateWithLifecycle()
+            val state by uiState.collectAsStateWithLifecycle()
+
+            PhoneLiquidTheme(themeVersion = tv) {
+                DialpadScreen(
+                    state = state,
+                    onNavigateBack = { finish() },
+                    onAddNumberToContact = { startAddContactIntent(uiState.value.inputNumber) },
+                    onContactClick = { contact ->
+                        startCallWithConfirmationCheck(contact)
+                        clearInputWithDelay()
+                    },
+                    onContactAvatarClick = { contact ->
+                        startContactDetailsIntent(contact)
+                    },
+                    onKeyDown = { char ->
+                        dialpadPressed(char)
+                        startDialpadTone(char)
+                    },
+                    onKeyUp = { char ->
+                        stopDialpadTone(char)
+                    },
+                    onKeyLongPress = { char ->
+                        performLongClick(char)
+                    },
+                    onBackspaceClick = { clearLastChar() },
+                    onBackspaceLongClick = { clearInput() },
+                    onCallClick = { initCall(uiState.value.inputNumber) },
+                    onCallLongClick = { initCallWithSimSelector() },
+                )
             }
-
-            setupCharClick(dialpad1Holder, '1')
-            setupCharClick(dialpad2Holder, '2')
-            setupCharClick(dialpad3Holder, '3')
-            setupCharClick(dialpad4Holder, '4')
-            setupCharClick(dialpad5Holder, '5')
-            setupCharClick(dialpad6Holder, '6')
-            setupCharClick(dialpad7Holder, '7')
-            setupCharClick(dialpad8Holder, '8')
-            setupCharClick(dialpad9Holder, '9')
-            setupCharClick(dialpad0Holder, '0')
-            setupCharClick(dialpadPlusHolder, '+', longClickable = false)
-            setupCharClick(dialpadAsteriskHolder, '*', longClickable = false)
-            setupCharClick(dialpadHashtagHolder, '#', longClickable = false)
         }
 
-        binding.apply {
-            dialpadClearChar.setOnClickListener { clearChar(it) }
-            dialpadClearChar.setOnLongClickListener { clearInput(); true }
-            dialpadCallButton.setOnClickListener { initCall(dialpadInput.value) }
-            dialpadCallButton.setOnLongClickListener { initCallWithSimSelector() }
-            dialpadInput.onTextChangeListener { dialpadValueChanged(it) }
-            dialpadInput.requestFocus()
-            dialpadInput.disableKeyboard()
-        }
-
-        ContactsHelper(this).getContacts(showOnlyContactsWithNumbers = true) { allContacts ->
-            gotContacts(allContacts)
-        }
-
-        val properPrimaryColor = getProperPrimaryColor()
-        binding.apply {
-            val callIcon = resources.getColoredDrawableWithColor(
-                drawableId = R.drawable.ic_phone_vector,
-                color = properPrimaryColor.getContrastColor()
-            )
-            dialpadCallButton.setImageDrawable(callIcon)
-            dialpadCallButton.background.applyColorFilter(properPrimaryColor)
-
-            letterFastscroller.textColor = getProperTextColor().getColorStateList()
-            letterFastscroller.pressedTextColor = properPrimaryColor
-            letterFastscrollerThumb.setupWithFastScroller(letterFastscroller)
-            letterFastscrollerThumb.textColor = properPrimaryColor.getContrastColor()
-            letterFastscrollerThumb.thumbColor = properPrimaryColor.getColorStateList()
+        ContactsHelper(this).getContacts(showOnlyContactsWithNumbers = true) { contacts ->
+            gotContacts(contacts)
         }
     }
 
     override fun onResume() {
         super.onResume()
-        updateTextColors(binding.dialpadHolder)
-        binding.dialpadClearChar.applyColorFilter(getProperTextColor())
-        setupTopAppBar(binding.dialpadAppbar, NavigationIcon.Arrow)
+        themeVersion.update { it + 1 }
+        uiState.update {
+            it.copy(
+                hideNumbers = config.hideDialpadNumbers,
+                enableVibration = config.dialpadVibration,
+            )
+        }
     }
 
-    private fun setupOptionsMenu() {
-        binding.dialpadToolbar.setOnMenuItemClickListener { menuItem ->
-            when (menuItem.itemId) {
-                R.id.add_number_to_contact -> addNumberToContact()
-                else -> return@setOnMenuItemClickListener false
-            }
-            return@setOnMenuItemClickListener true
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
+        super.onActivityResult(requestCode, resultCode, resultData)
+        if (requestCode == REQUEST_CODE_SET_DEFAULT_DIALER && isDefaultDialer()) {
+            dialpadValueChanged(uiState.value.inputNumber)
         }
     }
 
     private fun checkDialIntent(): Boolean {
         return if (
-            (intent.action == Intent.ACTION_DIAL || intent.action == Intent.ACTION_VIEW)
-            && intent.data != null && intent.dataString?.contains("tel:") == true
+            (intent.action == Intent.ACTION_DIAL || intent.action == Intent.ACTION_VIEW) &&
+            intent.data != null &&
+            intent.dataString?.contains("tel:") == true
         ) {
             val number = Uri.decode(intent.dataString).substringAfter("tel:")
-            binding.dialpadInput.setText(number)
-            binding.dialpadInput.setSelection(number.length)
+            updateInputNumber(number)
             true
         } else {
             false
         }
     }
 
-    private fun addNumberToContact() {
-        startAddContactIntent(binding.dialpadInput.value)
-    }
-
-    private fun dialpadPressed(char: Char, view: View?) {
-        binding.dialpadInput.addCharacter(char)
-        maybePerformDialpadHapticFeedback(view)
-    }
-
-    private fun clearChar(view: View) {
-        binding.dialpadInput.dispatchKeyEvent(binding.dialpadInput.getKeyEvent(KeyEvent.KEYCODE_DEL))
-        maybePerformDialpadHapticFeedback(view)
-    }
-
-    private fun clearInput() {
-        binding.dialpadInput.setText("")
-    }
-
-    private fun clearInputWithDelay() {
-        lifecycleScope.launch {
-            delay(1000)
-            clearInput()
-        }
-    }
-
     private fun gotContacts(newContacts: ArrayList<Contact>) {
         allContacts = newContacts
-
         val privateContacts = MyContactsContentProvider.getContacts(this, privateCursor)
         if (privateContacts.isNotEmpty()) {
             allContacts.addAll(privateContacts)
@@ -286,9 +164,38 @@ class DialpadActivity : SimpleActivity() {
         }
 
         runOnUiThread {
-            if (!checkDialIntent() && binding.dialpadInput.value.isEmpty()) {
+            if (!checkDialIntent() && uiState.value.inputNumber.isEmpty()) {
                 dialpadValueChanged("")
+            } else {
+                dialpadValueChanged(uiState.value.inputNumber)
             }
+        }
+    }
+
+    private fun updateInputNumber(newValue: String) {
+        uiState.update { it.copy(inputNumber = newValue) }
+        dialpadValueChanged(newValue)
+    }
+
+    private fun dialpadPressed(char: Char) {
+        updateInputNumber(uiState.value.inputNumber + char)
+    }
+
+    private fun clearLastChar() {
+        val curr = uiState.value.inputNumber
+        if (curr.isNotEmpty()) {
+            updateInputNumber(curr.dropLast(1))
+        }
+    }
+
+    private fun clearInput() {
+        updateInputNumber("")
+    }
+
+    private fun clearInputWithDelay() {
+        lifecycleScope.launch {
+            delay(1000)
+            clearInput()
         }
     }
 
@@ -303,14 +210,11 @@ class DialpadActivity : SimpleActivity() {
                     launchSetDefaultDialerIntent()
                 }
             } else {
-                val intent =
-                    Intent(SECRET_CODE_ACTION, "android_secret_code://$secretCode".toUri())
+                val intent = Intent(SECRET_CODE_ACTION, "android_secret_code://$secretCode".toUri())
                 sendBroadcast(intent)
             }
             return
         }
-
-        (binding.dialpadList.adapter as? ContactsAdapter)?.finishActMode()
 
         val filtered = allContacts.filter { contact ->
             var convertedName = KeypadHelper.convertKeypadLettersToDigits(
@@ -326,78 +230,54 @@ class DialpadActivity : SimpleActivity() {
                 convertedName = currConvertedName
             }
 
-            contact.doesContainPhoneNumber(text) || (convertedName.contains(text, true))
-        }.sortedWith(compareBy {
-            !it.doesContainPhoneNumber(text)
-        }).toMutableList() as ArrayList<Contact>
+            contact.doesContainPhoneNumber(text) || convertedName.contains(text, true)
+        }.sortedWith(compareBy { !it.doesContainPhoneNumber(text) })
 
-        binding.letterFastscroller.setupWithContacts(binding.dialpadList, filtered)
-
-        ContactsAdapter(
-            activity = this,
-            contacts = filtered,
-            recyclerView = binding.dialpadList,
-            highlightText = text,
-            itemClick = {
-                startCallWithConfirmationCheck(it as Contact)
-                clearInputWithDelay()
-            },
-            profileIconClick = {
-                startContactDetailsIntent(it as Contact)
-            }).apply {
-            binding.dialpadList.adapter = this
-        }
-
-        binding.dialpadPlaceholder.beVisibleIf(filtered.isEmpty())
-        binding.dialpadList.beVisibleIf(filtered.isNotEmpty())
+        uiState.update { it.copy(matchingContacts = filtered) }
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
-        super.onActivityResult(requestCode, resultCode, resultData)
-        if (requestCode == REQUEST_CODE_SET_DEFAULT_DIALER && isDefaultDialer()) {
-            dialpadValueChanged(binding.dialpadInput.value)
-        }
-    }
-
-    private fun initCall(number: String = binding.dialpadInput.value, name: String? = null) {
+    private fun initCall(number: String, name: String? = null) {
         if (number.isNotEmpty()) {
             startCallWithConfirmationCheck(number, name ?: number)
             clearInputWithDelay()
         } else {
-            RecentsHelper(this).getRecentCalls(queryLimit = 1) {
-                val mostRecentNumber = it.firstOrNull()?.phoneNumber
+            RecentsHelper(this).getRecentCalls(queryLimit = 1) { recents ->
+                val mostRecentNumber = recents.firstOrNull()?.phoneNumber
                 if (!mostRecentNumber.isNullOrEmpty()) {
                     runOnUiThread {
-                        binding.dialpadInput.setText(mostRecentNumber)
+                        updateInputNumber(mostRecentNumber)
                     }
                 }
             }
         }
     }
 
-    private fun initCallWithSimSelector(): Boolean {
-        val number = binding.dialpadInput.value
-        return if (areMultipleSIMsAvailable() && number.isNotEmpty()) {
+    private fun initCallWithSimSelector() {
+        val number = uiState.value.inputNumber
+        if (areMultipleSIMsAvailable() && number.isNotEmpty()) {
             startCallWithConfirmationCheck(
                 recipient = number,
                 name = number,
-                forceSimSelector = true
+                forceSimSelector = true,
             )
-            true
-        } else {
-            false
         }
     }
 
-    private fun speedDial(id: Int): Boolean {
-        if (binding.dialpadInput.value.length == 1) {
-            val speedDial = speedDialValues.firstOrNull { it.id == id }
-            if (speedDial?.isValid() == true) {
-                initCall(speedDial.number, speedDial.getName(this))
-                return true
+    private fun performLongClick(char: Char) {
+        if (char == '0') {
+            clearLastChar()
+            dialpadPressed('+')
+        } else if (char.isDigit()) {
+            val id = char.digitToInt()
+            if (uiState.value.inputNumber.length == 1) {
+                val speedDial = speedDialValues.firstOrNull { it.id == id }
+                if (speedDial?.isValid() == true) {
+                    stopDialpadTone(char)
+                    clearLastChar()
+                    initCall(speedDial.number, speedDial.getName(this))
+                }
             }
         }
-        return false
     }
 
     private fun startDialpadTone(char: Char) {
@@ -415,68 +295,6 @@ class DialpadActivity : SimpleActivity() {
             } else {
                 startDialpadTone(pressedKeys.last())
             }
-        }
-    }
-
-    private fun maybePerformDialpadHapticFeedback(view: View?) {
-        if (config.dialpadVibration) {
-            view?.performHapticFeedback()
-        }
-    }
-
-    private fun performLongClick(view: View, char: Char) {
-        if (char == '0') {
-            clearChar(view)
-            dialpadPressed('+', view)
-        } else {
-            val result = speedDial(char.digitToInt())
-            if (result) {
-                stopDialpadTone(char)
-                clearChar(view)
-            }
-        }
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun setupCharClick(view: View, char: Char, longClickable: Boolean = true) {
-        view.isClickable = true
-        view.isLongClickable = true
-        view.setOnTouchListener { _, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    dialpadPressed(char, view)
-                    startDialpadTone(char)
-                    if (longClickable) {
-                        longPressHandler.removeCallbacksAndMessages(null)
-                        longPressHandler.postDelayed({
-                            performLongClick(view, char)
-                        }, longPressTimeout)
-                    }
-                }
-
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    stopDialpadTone(char)
-                    if (longClickable) {
-                        longPressHandler.removeCallbacksAndMessages(null)
-                    }
-                }
-
-                MotionEvent.ACTION_MOVE -> {
-                    val viewContainsTouchEvent = if (event.rawX.isNaN() || event.rawY.isNaN()) {
-                        false
-                    } else {
-                        view.boundingBox.contains(event.rawX.roundToInt(), event.rawY.roundToInt())
-                    }
-
-                    if (!viewContainsTouchEvent) {
-                        stopDialpadTone(char)
-                        if (longClickable) {
-                            longPressHandler.removeCallbacksAndMessages(null)
-                        }
-                    }
-                }
-            }
-            false
         }
     }
 }
