@@ -135,10 +135,7 @@ fun DialpadScreen(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 32.dp,
                     blurRadius = 20.dp,
-                    refractionStrength = 18.dp,
-                    refractionHeight = 20.dp,
-                    dispersion = 0.50f,
-                    elevation = 16.dp,
+                    elevation = 10.dp,
                 ) {
                     Column(
                         modifier = Modifier

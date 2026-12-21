@@ -342,13 +342,10 @@ fun MainScreen(
                     LiquidGlassSurface(
                         modifier = Modifier
                             .weight(1f)
-                            .height(64.dp),
-                        cornerRadius = 32.dp,
-                        blurRadius = 18.dp,
-                        refractionStrength = 18.dp,
-                        refractionHeight = 16.dp,
-                        dispersion = 0.55f,
-                        elevation = 12.dp,
+                            .height(68.dp),
+                        cornerRadius = 34.dp,
+                        blurRadius = 20.dp,
+                        elevation = 8.dp,
                     ) {
                         Row(
                             modifier = Modifier
@@ -366,17 +363,17 @@ fun MainScreen(
                                 val label = stringResource(id = labelRes)
                                 val pillShape = RoundedCornerShape(26.dp)
                                 val pillBg by animateColorAsState(
-                                    targetValue = if (selected) colors.primary.copy(alpha = 0.24f) else Color.Transparent,
+                                    targetValue = if (selected) colors.primaryContainer else Color.Transparent,
                                     animationSpec = tween(180),
                                     label = "tab_pill_bg",
                                 )
                                 val pillBorder by animateColorAsState(
-                                    targetValue = if (selected) colors.primary.copy(alpha = 0.58f) else Color.Transparent,
+                                    targetValue = if (selected) colors.primary.copy(alpha = 0.50f) else Color.Transparent,
                                     animationSpec = tween(180),
                                     label = "tab_pill_border",
                                 )
                                 val contentTint by animateColorAsState(
-                                    targetValue = if (selected) colors.primary else colors.textSecondary,
+                                    targetValue = if (selected) colors.onPrimaryContainer else colors.textSecondary,
                                     animationSpec = tween(180),
                                     label = "tab_content_tint",
                                 )
@@ -384,7 +381,7 @@ fun MainScreen(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(52.dp)
+                                        .height(54.dp)
                                         .clip(pillShape)
                                         .background(pillBg, pillShape)
                                         .then(
@@ -412,13 +409,14 @@ fun MainScreen(
                                             imageVector = if (selected) selectedIcon else unselectedIcon,
                                             contentDescription = label,
                                             tint = contentTint,
-                                            modifier = Modifier.size(21.dp),
+                                            modifier = Modifier.size(22.dp),
                                         )
+                                        Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = label,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = contentTint,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -435,8 +433,8 @@ fun MainScreen(
                     onClick = actions::onLaunchDialpad,
                     size = 64.dp,
                     accentTint = colors.primary,
-                    useLiveBackdrop = true,
-                    elevation = 14.dp,
+                    useLiveBackdrop = false,
+                    elevation = 10.dp,
                     modifier = Modifier
                         .size(64.dp)
                         .testTag("main_dialpad_button"),
@@ -445,7 +443,7 @@ fun MainScreen(
                         imageVector = Icons.Rounded.Dialpad,
                         contentDescription = stringResource(id = R.string.dialpad),
                         tint = colors.onPrimary,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(28.dp),
                     )
                 }
             }
@@ -643,10 +641,7 @@ private fun FloatingSearchGlassBar(
             .height(58.dp),
         cornerRadius = 29.dp,
         blurRadius = 18.dp,
-        refractionStrength = 14.dp,
-        refractionHeight = 14.dp,
-        dispersion = 0.45f,
-        elevation = 8.dp,
+        elevation = 6.dp,
     ) {
         Row(
             modifier = Modifier
@@ -840,11 +835,9 @@ private fun ContextualSelectionGlassBar(
             .height(58.dp),
         cornerRadius = 29.dp,
         blurRadius = 18.dp,
-        refractionStrength = 14.dp,
-        refractionHeight = 14.dp,
-        accentTint = colors.primary,
-        tintAlpha = 0.34f,
-        elevation = 10.dp,
+        accentTint = colors.primaryContainer,
+        tintAlpha = 0.82f,
+        elevation = 8.dp,
     ) {
         Row(
             modifier = Modifier

@@ -313,10 +313,7 @@ fun CallScreen(
                             modifier = Modifier.fillMaxWidth(),
                             cornerRadius = 32.dp,
                             blurRadius = 20.dp,
-                            refractionStrength = 16.dp,
-                            refractionHeight = 18.dp,
-                            dispersion = 0.48f,
-                            elevation = 14.dp,
+                            elevation = 10.dp,
                         ) {
                             val micDesc = stringResource(
                                 id = if (state.isMicrophoneOff) R.string.turn_microphone_on else R.string.turn_microphone_off
@@ -455,9 +452,7 @@ fun CallScreen(
                             modifier = Modifier.fillMaxWidth(),
                             cornerRadius = 30.dp,
                             blurRadius = 20.dp,
-                            refractionStrength = 18.dp,
-                            refractionHeight = 18.dp,
-                            elevation = 16.dp,
+                            elevation = 12.dp,
                         ) {
                             Column(
                                 modifier = Modifier
@@ -676,9 +671,9 @@ private fun CallControlGlassButton(
     onLongClick: () -> Unit,
 ) {
     val colors = LocalPhoneColors.current
-    val tint = if (active) colors.onPrimary else colors.textPrimary
-    val bgTint = if (active) colors.primary else colors.glassSurfaceElevated
-    val borderColor = if (active) colors.primary else colors.glassBorderHighlight.copy(alpha = 0.65f)
+    val tint = if (active) colors.onPrimaryContainer else colors.textPrimary
+    val bgTint = if (active) colors.primaryContainer else colors.surfaceContainerHighest.copy(alpha = 0.78f)
+    val borderColor = if (active) colors.primary.copy(alpha = 0.75f) else colors.glassBorderHighlight.copy(alpha = 0.55f)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -712,6 +707,7 @@ private fun CallControlGlassButton(
             text = shortLabel,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
             color = if (active) colors.primary else colors.textSecondary,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,

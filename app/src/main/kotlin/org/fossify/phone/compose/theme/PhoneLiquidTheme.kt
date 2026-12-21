@@ -51,6 +51,16 @@ data class PhoneThemeColors(
     val textSecondary: Color,
     val primary: Color,
     val onPrimary: Color,
+    val primaryContainer: Color,
+    val onPrimaryContainer: Color,
+    val secondaryContainer: Color,
+    val onSecondaryContainer: Color,
+    val surfaceContainerLowest: Color,
+    val surfaceContainerLow: Color,
+    val surfaceContainer: Color,
+    val surfaceContainerHigh: Color,
+    val surfaceContainerHighest: Color,
+    val outlineVariant: Color,
     val glassSurface: Color,
     val glassSurfaceElevated: Color,
     val glassBorderHighlight: Color,
@@ -70,10 +80,20 @@ val LocalPhoneColors = staticCompositionLocalOf {
         textSecondary = Color(0xFFA8B3C5),
         primary = Color(0xFF38BDF8),
         onPrimary = Color(0xFF06131F),
-        glassSurface = Color(0x28FFFFFF),
-        glassSurfaceElevated = Color(0x3DFFFFFF),
-        glassBorderHighlight = Color(0x88FFFFFF),
-        glassBorderSubtle = Color(0x26FFFFFF),
+        primaryContainer = Color(0xFF133854),
+        onPrimaryContainer = Color(0xFFC7E7FF),
+        secondaryContainer = Color(0xFF1C2B3F),
+        onSecondaryContainer = Color(0xFFD6E3FF),
+        surfaceContainerLowest = Color(0xFF060A12),
+        surfaceContainerLow = Color(0xFF0F1726),
+        surfaceContainer = Color(0xFF141F32),
+        surfaceContainerHigh = Color(0xFF1B2940),
+        surfaceContainerHighest = Color(0xFF233452),
+        outlineVariant = Color(0x38FFFFFF),
+        glassSurface = Color(0x9E1B2940),
+        glassSurfaceElevated = Color(0xB8233452),
+        glassBorderHighlight = Color(0x4DFFFFFF),
+        glassBorderSubtle = Color(0x1FFFFFFF),
     )
 }
 
@@ -98,6 +118,63 @@ fun Context.readPhoneThemeColors(): PhoneThemeColors {
         else -> 1f
     }
 
+    val primaryContainer = if (isDark) {
+        Color(ColorUtils.blendARGB(bgInt, primaryInt, 0.28f))
+    } else {
+        Color(ColorUtils.blendARGB(0xFFFFFFFF.toInt(), primaryInt, 0.20f))
+    }
+
+    val onPrimaryContainer = if (isDark) {
+        Color(ColorUtils.blendARGB(0xFFFFFFFF.toInt(), primaryInt, 0.75f))
+    } else {
+        Color(ColorUtils.blendARGB(0xFF000000.toInt(), primaryInt, 0.85f))
+    }
+
+    val secondaryContainer = if (isDark) {
+        Color(ColorUtils.blendARGB(bgInt, 0xFF4B607E.toInt(), 0.35f))
+    } else {
+        Color(ColorUtils.blendARGB(0xFFFFFFFF.toInt(), 0xFF5B718E.toInt(), 0.16f))
+    }
+
+    val onSecondaryContainer = if (isDark) Color(0xFFD6E3FF) else Color(0xFF13253B)
+
+    val surfaceContainerLowest = if (isDark) {
+        Color(ColorUtils.blendARGB(bgInt, 0xFF000000.toInt(), 0.35f))
+    } else {
+        Color(0xFFFFFFFF)
+    }
+
+    val surfaceContainerLow = if (isDark) {
+        Color(ColorUtils.blendARGB(bgInt, 0xFFFFFFFF.toInt(), 0.04f))
+    } else {
+        Color(ColorUtils.blendARGB(bgInt, 0xFF000000.toInt(), 0.03f))
+    }
+
+    val surfaceContainer = if (isDark) {
+        Color(ColorUtils.blendARGB(bgInt, 0xFFFFFFFF.toInt(), 0.08f))
+    } else {
+        Color(ColorUtils.blendARGB(bgInt, 0xFF000000.toInt(), 0.06f))
+    }
+
+    val surfaceContainerHigh = if (isDark) {
+        Color(ColorUtils.blendARGB(bgInt, 0xFFFFFFFF.toInt(), 0.13f))
+    } else {
+        Color(ColorUtils.blendARGB(bgInt, 0xFF000000.toInt(), 0.09f))
+    }
+
+    val surfaceContainerHighest = if (isDark) {
+        Color(ColorUtils.blendARGB(bgInt, 0xFFFFFFFF.toInt(), 0.19f))
+    } else {
+        Color(ColorUtils.blendARGB(bgInt, 0xFF000000.toInt(), 0.14f))
+    }
+
+    val outlineVariant = if (isDark) Color(0x38FFFFFF) else Color(0x2E000000)
+
+    val glassSurface = if (isDark) surfaceContainerHigh.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.82f)
+    val glassSurfaceElevated = if (isDark) surfaceContainerHighest.copy(alpha = 0.82f) else Color.White.copy(alpha = 0.94f)
+    val glassBorderHighlight = if (isDark) Color(0x52FFFFFF) else Color(0x8AFFFFFF)
+    val glassBorderSubtle = if (isDark) Color(0x24FFFFFF) else Color(0x1F000000)
+
     return PhoneThemeColors(
         isDark = isDark,
         background = Color(bgInt),
@@ -105,18 +182,29 @@ fun Context.readPhoneThemeColors(): PhoneThemeColors {
         textSecondary = Color(textInt).copy(alpha = 0.68f),
         primary = Color(primaryInt),
         onPrimary = Color(onPrimaryInt),
-        glassSurface = if (isDark) Color(0x28DCE8FF) else Color(0x9EFFFFFF),
-        glassSurfaceElevated = if (isDark) Color(0x3ADCE8FF) else Color(0xC6FFFFFF),
-        glassBorderHighlight = if (isDark) Color(0x84FFFFFF) else Color(0xF2FFFFFF),
-        glassBorderSubtle = if (isDark) Color(0x28FFFFFF) else Color(0x66FFFFFF),
+        primaryContainer = primaryContainer,
+        onPrimaryContainer = onPrimaryContainer,
+        secondaryContainer = secondaryContainer,
+        onSecondaryContainer = onSecondaryContainer,
+        surfaceContainerLowest = surfaceContainerLowest,
+        surfaceContainerLow = surfaceContainerLow,
+        surfaceContainer = surfaceContainer,
+        surfaceContainerHigh = surfaceContainerHigh,
+        surfaceContainerHighest = surfaceContainerHighest,
+        outlineVariant = outlineVariant,
+        glassSurface = glassSurface,
+        glassSurfaceElevated = glassSurfaceElevated,
+        glassBorderHighlight = glassBorderHighlight,
+        glassBorderSubtle = glassBorderSubtle,
         fontScale = fontScale,
     )
 }
 
 private val PhoneShapes = Shapes(
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(22.dp),
-    large = RoundedCornerShape(30.dp),
+    small = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(24.dp),
+    large = RoundedCornerShape(32.dp),
+    extraLarge = RoundedCornerShape(38.dp),
 )
 
 @Composable
@@ -133,24 +221,44 @@ fun PhoneLiquidTheme(
         darkColorScheme(
             primary = phoneColors.primary,
             onPrimary = phoneColors.onPrimary,
+            primaryContainer = phoneColors.primaryContainer,
+            onPrimaryContainer = phoneColors.onPrimaryContainer,
+            secondaryContainer = phoneColors.secondaryContainer,
+            onSecondaryContainer = phoneColors.onSecondaryContainer,
             background = phoneColors.background,
             onBackground = phoneColors.textPrimary,
-            surface = Color(ColorUtils.blendARGB(phoneColors.background.toArgb(), android.graphics.Color.WHITE, 0.08f)),
+            surface = phoneColors.surfaceContainer,
             onSurface = phoneColors.textPrimary,
-            surfaceVariant = Color(ColorUtils.blendARGB(phoneColors.background.toArgb(), android.graphics.Color.WHITE, 0.14f)),
+            surfaceVariant = phoneColors.surfaceContainerHigh,
             onSurfaceVariant = phoneColors.textSecondary,
+            surfaceContainerLowest = phoneColors.surfaceContainerLowest,
+            surfaceContainerLow = phoneColors.surfaceContainerLow,
+            surfaceContainer = phoneColors.surfaceContainer,
+            surfaceContainerHigh = phoneColors.surfaceContainerHigh,
+            surfaceContainerHighest = phoneColors.surfaceContainerHighest,
+            outlineVariant = phoneColors.outlineVariant,
             error = phoneColors.danger,
         )
     } else {
         lightColorScheme(
             primary = phoneColors.primary,
             onPrimary = phoneColors.onPrimary,
+            primaryContainer = phoneColors.primaryContainer,
+            onPrimaryContainer = phoneColors.onPrimaryContainer,
+            secondaryContainer = phoneColors.secondaryContainer,
+            onSecondaryContainer = phoneColors.onSecondaryContainer,
             background = phoneColors.background,
             onBackground = phoneColors.textPrimary,
-            surface = Color(0xFFF6F9FF),
+            surface = phoneColors.surfaceContainer,
             onSurface = phoneColors.textPrimary,
-            surfaceVariant = Color(0xFFE9F0FA),
+            surfaceVariant = phoneColors.surfaceContainerHigh,
             onSurfaceVariant = phoneColors.textSecondary,
+            surfaceContainerLowest = phoneColors.surfaceContainerLowest,
+            surfaceContainerLow = phoneColors.surfaceContainerLow,
+            surfaceContainer = phoneColors.surfaceContainer,
+            surfaceContainerHigh = phoneColors.surfaceContainerHigh,
+            surfaceContainerHighest = phoneColors.surfaceContainerHighest,
+            outlineVariant = phoneColors.outlineVariant,
             error = phoneColors.danger,
         )
     }

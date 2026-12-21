@@ -1,10 +1,8 @@
 package org.fossify.phone.compose.glass
 
 import android.graphics.RenderEffect
-import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
-import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -18,7 +16,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -67,86 +64,6 @@ import org.fossify.phone.compose.theme.LocalPhoneColors
 import kotlin.math.cos
 import kotlin.math.sin
 
-/**
- * PrismalAGSL-inspired real-time Liquid Glass AGSL shader for Android 13+ (API 33+).
- * Combines rounded-rect SDF circular-arc bevel height profile, Snell's-law edge refraction,
- * RGB chromatic dispersion, dual Blinn-Phong specular highlights, and Schlick Fresnel rim glow.
- */
-private const val PRISMAL_LIQUID_GLASS_AGSL = """
-    uniform shader content;
-    uniform float2 resolution;
-    uniform float cornerRadius;
-    uniform float refractionHeight;
-    uniform float refractionStrength;
-    uniform float dispersion;
-    uniform float4 tintColor;
-    uniform float isDark;
-
-    float2 sdRoundedBoxGrad(float2 p, float2 b, float r, out float dist) {
-        float2 q = abs(p) - b + float2(r);
-        float maxQ = max(q.x, q.y);
-        dist = length(max(q, 0.0)) + min(maxQ, 0.0) - r;
-        float2 s = float2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
-        if (maxQ > 0.0) {
-            return s * normalize(max(q, 0.0) + float2(0.0001));
-        }
-        return q.x > q.y ? float2(s.x, 0.0) : float2(0.0, s.y);
-    }
-
-    float3 sampleClamped(float2 coord) {
-        float2 safeCoord = clamp(coord, float2(1.0), max(resolution - float2(1.0), float2(1.0)));
-        return content.eval(safeCoord).rgb;
-    }
-
-    half4 main(float2 fragCoord) {
-        float2 halfSize = resolution * 0.5;
-        float maxRadius = min(halfSize.x, halfSize.y);
-        float r = clamp(cornerRadius, 1.0, max(maxRadius, 1.0));
-        float2 p = fragCoord - halfSize;
-        float d;
-        float2 normal = sdRoundedBoxGrad(p, halfSize, r, d);
-
-        if (d > 1.0) {
-            return half4(0.0);
-        }
-
-        // Circular-arc bevel factor near perimeter (-d in 0..refractionHeight)
-        float bevelDepth = max(refractionHeight, 2.0);
-        float edgeDist = clamp(-d / bevelDepth, 0.0, 1.0);
-        float bezelCurve = sqrt(max(0.0, 1.0 - edgeDist * edgeDist));
-        float domePull = 1.0 - edgeDist;
-
-        // Subtle interior magnification + Snell edge bending
-        float2 centerDir = (p / max(length(p), 1.0));
-        float2 refractVec = normal * (refractionStrength * bezelCurve) + centerDir * (domePull * 2.2);
-
-        // Chromatic RGB dispersion along curved glass bevel
-        float disp = dispersion * bezelCurve * 5.0;
-        float3 col;
-        col.r = sampleClamped(fragCoord - refractVec + normal * disp).r;
-        col.g = sampleClamped(fragCoord - refractVec).g;
-        col.b = sampleClamped(fragCoord - refractVec - normal * disp).b;
-
-        // Dual Blinn-Phong directional specular highlights (clamped > 0 for GPU pow safety)
-        float2 lightDir1 = normalize(float2(-0.62, -0.78));
-        float2 lightDir2 = normalize(float2(0.65, 0.76));
-        float spec1 = pow(max(dot(normal, lightDir1), 0.0001), 10.0) * bezelCurve;
-        float spec2 = pow(max(dot(normal, lightDir2), 0.0001), 14.0) * bezelCurve * 0.55;
-
-        // Schlick Fresnel rim reflection
-        float fresnel = pow(max(1.0 - edgeDist, 0.0001), 3.2);
-        float topSheen = clamp(1.0 - fragCoord.y / max(resolution.y, 1.0), 0.0, 1.0);
-
-        // Blend translucent frost tint
-        float3 tinted = mix(col, tintColor.rgb, clamp(tintColor.a, 0.0, 0.75));
-        float specularGain = mix(0.45, 0.34, isDark);
-        tinted += float3(1.0) * (spec1 * specularGain + spec2 * 0.22 + fresnel * 0.14 + topSheen * 0.05);
-
-        float alpha = 1.0 - smoothstep(-0.75, 1.0, d);
-        return half4(clamp(tinted, 0.0, 1.0) * alpha, alpha);
-    }
-"""
-
 @Stable
 class LiquidBackdropState(
     val graphicsLayer: GraphicsLayer,
@@ -160,12 +77,12 @@ val LocalLiquidBackdrop = compositionLocalOf<LiquidBackdropState?> { null }
  * Splits rendering into:
  * 1) Backdrop source layer ([LiquidAmbientBackdrop] + [content]) recorded into [graphicsLayer]
  * 2) Foreground [overlay] layer that safely samples [graphicsLayer] after recording completes
- *    (preventing RenderNode self-draw cycles).
+ *    (preventing RenderNode self-draw cycles while delivering authentic frosted backdrop blur).
  */
 @Composable
 fun LiquidGlassBackdropContainer(
     modifier: Modifier = Modifier,
-    animateOrbs: Boolean = true,
+    animateOrbs: Boolean = false,
     accentOverride: Color? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable BoxScope.() -> Unit,
@@ -208,25 +125,28 @@ fun LiquidGlassBackdropContainer(
     }
 }
 
+/**
+ * Material 3 Expressive ambient gradient backdrop with tasteful atmospheric depth.
+ */
 @Composable
 fun LiquidAmbientBackdrop(
     modifier: Modifier = Modifier,
-    animate: Boolean = true,
+    animate: Boolean = false,
     accentOverride: Color? = null,
 ) {
     val colors = LocalPhoneColors.current
     val primary = accentOverride ?: colors.primary
 
     val phase = if (animate) {
-        val transition = rememberInfiniteTransition(label = "liquid_backdrop")
+        val transition = rememberInfiniteTransition(label = "ambient_backdrop")
         val p by transition.animateFloat(
             initialValue = 0f,
             targetValue = (2f * Math.PI).toFloat(),
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 16000, easing = LinearEasing),
+                animation = tween(durationMillis = 18000, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
-            label = "orb_phase",
+            label = "ambient_phase",
         )
         p
     } else {
@@ -239,8 +159,8 @@ fun LiquidAmbientBackdrop(
         Color(
             ColorUtils.blendARGB(
                 baseArgb,
-                if (colors.isDark) 0xFF0A1324.toInt() else 0xFFEAF2FF.toInt(),
-                0.45f,
+                if (colors.isDark) 0xFF0D1726.toInt() else 0xFFF0F4FA.toInt(),
+                0.50f,
             )
         )
     }
@@ -248,63 +168,78 @@ fun LiquidAmbientBackdrop(
         Color(
             ColorUtils.blendARGB(
                 baseArgb,
-                if (colors.isDark) 0xFF070B14.toInt() else 0xFFF5F8FF.toInt(),
+                if (colors.isDark) 0xFF080D17.toInt() else 0xFFF7F9FD.toInt(),
                 0.35f,
             )
         )
     }
     val orbPrimary = remember(colors.isDark, primaryArgb) {
-        Color(primaryArgb).copy(alpha = if (colors.isDark) 0.34f else 0.24f)
+        Color(primaryArgb).copy(alpha = if (colors.isDark) 0.28f else 0.16f)
     }
-    val orbCyan = remember(colors.isDark) {
-        Color(0xFF38BDF8).copy(alpha = if (colors.isDark) 0.24f else 0.18f)
+    val orbSecondary = remember(colors.isDark, colors.secondaryContainer) {
+        colors.secondaryContainer.copy(alpha = if (colors.isDark) 0.32f else 0.18f)
     }
-    val orbViolet = remember(colors.isDark) {
-        Color(0xFF818CF8).copy(alpha = if (colors.isDark) 0.22f else 0.15f)
-    }
-
-    val bgBrush = remember(bgTop, colors.background, bgBottom) {
-        Brush.verticalGradient(listOf(bgTop, colors.background, bgBottom))
+    val orbAccent = remember(colors.isDark) {
+        Color(0xFF38BDF8).copy(alpha = if (colors.isDark) 0.20f else 0.14f)
     }
 
     Box(
         modifier = modifier
+            .fillMaxSize()
             .drawWithCache {
                 val w = size.width
                 val h = size.height
-                if (w <= 1f || h <= 1f) {
-                    onDrawBehind { }
-                } else {
-                    val r1 = (w * 0.72f).coerceAtLeast(1f)
-                    val r2 = (w * 0.65f).coerceAtLeast(1f)
-                    val r3 = (w * 0.70f).coerceAtLeast(1f)
-                    val brush1 = Brush.radialGradient(
-                        colors = listOf(orbPrimary, Color.Transparent),
-                        center = Offset.Zero,
-                        radius = r1,
-                    )
-                    val brush2 = Brush.radialGradient(
-                        colors = listOf(orbCyan, Color.Transparent),
-                        center = Offset.Zero,
-                        radius = r2,
-                    )
-                    val brush3 = Brush.radialGradient(
-                        colors = listOf(orbViolet, Color.Transparent),
-                        center = Offset.Zero,
-                        radius = r3,
-                    )
-                    onDrawBehind {
-                        drawRect(brush = bgBrush)
-                        val driftX = if (animate) cos(phase) * w * 0.055f else 0f
-                        val driftY = if (animate) sin(phase) * h * 0.035f else 0f
 
-                        translate(left = w * 0.20f + driftX, top = h * 0.18f + driftY) {
+                val baseBrush = Brush.verticalGradient(
+                    colors = listOf(bgTop, bgBottom),
+                    startY = 0f,
+                    endY = h,
+                )
+
+                val r1 = (w * 0.58f).coerceAtLeast(10f)
+                val r2 = (w * 0.48f).coerceAtLeast(10f)
+                val r3 = (w * 0.52f).coerceAtLeast(10f)
+
+                val brush1 = Brush.radialGradient(
+                    colors = listOf(orbPrimary, Color.Transparent),
+                    center = Offset.Zero,
+                    radius = r1,
+                )
+                val brush2 = Brush.radialGradient(
+                    colors = listOf(orbSecondary, Color.Transparent),
+                    center = Offset.Zero,
+                    radius = r2,
+                )
+                val brush3 = Brush.radialGradient(
+                    colors = listOf(orbAccent, Color.Transparent),
+                    center = Offset.Zero,
+                    radius = r3,
+                )
+
+                onDrawBehind {
+                    drawRect(brush = baseBrush)
+
+                    if (animate) {
+                        val driftX = sin(phase) * (w * 0.05f)
+                        val driftY = cos(phase) * (h * 0.04f)
+
+                        translate(left = w * 0.22f + driftX, top = h * 0.16f + driftY) {
                             drawCircle(brush = brush1, radius = r1, center = Offset.Zero)
                         }
-                        translate(left = w * 0.84f - driftX * 0.8f, top = h * 0.44f - driftY) {
+                        translate(left = w * 0.82f - driftX * 0.8f, top = h * 0.46f - driftY) {
                             drawCircle(brush = brush2, radius = r2, center = Offset.Zero)
                         }
-                        translate(left = w * 0.42f + driftY * 0.7f, top = h * 0.86f + driftX * 0.5f) {
+                        translate(left = w * 0.40f + driftY * 0.6f, top = h * 0.84f + driftX * 0.5f) {
+                            drawCircle(brush = brush3, radius = r3, center = Offset.Zero)
+                        }
+                    } else {
+                        translate(left = w * 0.22f, top = h * 0.16f) {
+                            drawCircle(brush = brush1, radius = r1, center = Offset.Zero)
+                        }
+                        translate(left = w * 0.82f, top = h * 0.46f) {
+                            drawCircle(brush = brush2, radius = r2, center = Offset.Zero)
+                        }
+                        translate(left = w * 0.40f, top = h * 0.84f) {
                             drawCircle(brush = brush3, radius = r3, center = Offset.Zero)
                         }
                     }
@@ -314,21 +249,21 @@ fun LiquidAmbientBackdrop(
 }
 
 /**
- * Floating real-time refracting Liquid Glass surface.
- * Samples the sibling [LiquidBackdropState] graphics layer directly on the GPU, applies Gaussian blur
- * and (on API 33+) the PrismalAGSL-inspired AGSL refraction + dispersion + Fresnel rim shader.
+ * Material 3 Expressive Frosted Glass Surface.
+ * Blends high-performance Gaussian backdrop blur with Material 3 Expressive tonal surface containers,
+ * delicate specular luminous sheen, and crisp M3 outline borders.
  */
 @Composable
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 28.dp,
-    blurRadius: Dp = 18.dp,
-    refractionStrength: Dp = 18.dp,
-    refractionHeight: Dp = 20.dp,
-    dispersion: Float = 0.55f,
+    blurRadius: Dp = 20.dp,
+    refractionStrength: Dp = 0.dp, // Maintained for backward API compatibility
+    refractionHeight: Dp = 0.dp,   // Maintained for backward API compatibility
+    dispersion: Float = 0f,        // Maintained for backward API compatibility
     accentTint: Color? = null,
     tintAlpha: Float? = null,
-    elevation: Dp = 10.dp,
+    elevation: Dp = 8.dp,
     shape: Shape = RoundedCornerShape(cornerRadius),
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit,
@@ -339,85 +274,39 @@ fun LiquidGlassSurface(
 
     val selfPositionRef = remember { floatArrayOf(0f, 0f) }
     var selfSize by remember { mutableStateOf(Size.Zero) }
-
-    val cornerPx = with(density) { cornerRadius.toPx() }
     val blurPx = with(density) { blurRadius.toPx() }.coerceAtLeast(1f)
-    val refractHeightPx = with(density) { refractionHeight.toPx() }
-    val refractStrengthPx = with(density) { refractionStrength.toPx() }
 
-    val resolvedTint = remember(accentTint, tintAlpha, colors.isDark, colors.glassSurfaceElevated) {
+    val resolvedContainerFill = remember(accentTint, tintAlpha, colors.isDark, colors.surfaceContainerHigh) {
         if (accentTint != null) {
-            accentTint.copy(alpha = tintAlpha ?: if (colors.isDark) 0.28f else 0.26f)
+            val alpha = tintAlpha ?: if (colors.isDark) 0.28f else 0.24f
+            accentTint.copy(alpha = alpha)
         } else {
-            val base = if (colors.isDark) Color(0xFF1A2538) else Color(0xFFF6FAFF)
-            base.copy(alpha = tintAlpha ?: if (colors.isDark) 0.34f else 0.52f)
+            val alpha = tintAlpha ?: if (colors.isDark) 0.74f else 0.86f
+            colors.surfaceContainerHigh.copy(alpha = alpha)
         }
     }
 
-    val runtimeShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching { RuntimeShader(PRISMAL_LIQUID_GLASS_AGSL) }.getOrNull()
+    val renderEffect = remember(backdropState != null, blurPx) {
+        if (backdropState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.MIRROR).asComposeRenderEffect()
+            }.getOrNull()
         } else {
             null
         }
     }
 
-    val renderEffect = remember(
-        backdropState != null,
-        runtimeShader,
-        selfSize,
-        cornerPx,
-        blurPx,
-        refractHeightPx,
-        refractStrengthPx,
-        dispersion,
-        resolvedTint,
-        colors.isDark,
-    ) {
-        when {
-            backdropState == null -> null
-
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                runtimeShader != null &&
-                selfSize.width > 2f &&
-                selfSize.height > 2f -> {
-                runCatching {
-                    buildAgslLiquidRenderEffect(
-                        shader = runtimeShader,
-                        width = selfSize.width,
-                        height = selfSize.height,
-                        cornerRadius = cornerPx,
-                        blurRadius = blurPx,
-                        refractionHeight = refractHeightPx,
-                        refractionStrength = refractStrengthPx,
-                        dispersion = dispersion,
-                        tint = resolvedTint,
-                        isDark = colors.isDark,
-                    )
-                }.getOrNull()
-            }
-
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                runCatching {
-                    RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.MIRROR).asComposeRenderEffect()
-                }.getOrNull()
-            }
-
-            else -> null
-        }
-    }
-
     val borderBrush = remember(colors.glassBorderHighlight, colors.glassBorderSubtle, accentTint) {
-        val topLeft = if (accentTint != null) {
-            Color(ColorUtils.blendARGB(colors.glassBorderHighlight.toArgb(), accentTint.toArgb(), 0.22f))
+        val topRim = if (accentTint != null) {
+            Color(ColorUtils.blendARGB(colors.glassBorderHighlight.toArgb(), accentTint.toArgb(), 0.35f))
         } else {
             colors.glassBorderHighlight
         }
-        Brush.linearGradient(
+        Brush.verticalGradient(
             colors = listOf(
-                topLeft,
+                topRim,
                 colors.glassBorderSubtle,
-                topLeft.copy(alpha = topLeft.alpha * 0.65f),
+                topRim.copy(alpha = topRim.alpha * 0.5f),
             )
         )
     }
@@ -437,7 +326,7 @@ fun LiquidGlassSurface(
             },
         contentAlignment = contentAlignment,
     ) {
-        // GPU backdrop sampling + blur + AGSL refraction layer (never includes foreground children)
+        // GPU backdrop sampling + Gaussian blur layer
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -470,24 +359,22 @@ fun LiquidGlassSurface(
                             }
                         }
                     } else {
-                        drawRect(resolvedTint)
+                        drawRect(resolvedContainerFill)
                     }
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || renderEffect == null) {
-                        drawRect(resolvedTint)
-                    }
+                    drawRect(resolvedContainerFill)
                 }
         )
 
-        // Subtle glass specular overlay & crisp Fresnel bevel border
+        // Expressive specular highlight & crisp hairline border
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .background(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = if (colors.isDark) 0.10f else 0.34f),
+                            Color.White.copy(alpha = if (colors.isDark) 0.09f else 0.28f),
                             Color.Transparent,
-                            Color.Black.copy(alpha = if (colors.isDark) 0.10f else 0.03f),
+                            Color.Black.copy(alpha = if (colors.isDark) 0.08f else 0.02f),
                         )
                     )
                 )
@@ -498,40 +385,15 @@ fun LiquidGlassSurface(
     }
 }
 
-@RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun buildAgslLiquidRenderEffect(
-    shader: RuntimeShader,
-    width: Float,
-    height: Float,
-    cornerRadius: Float,
-    blurRadius: Float,
-    refractionHeight: Float,
-    refractionStrength: Float,
-    dispersion: Float,
-    tint: Color,
-    isDark: Boolean,
-): androidx.compose.ui.graphics.RenderEffect {
-    shader.setFloatUniform("resolution", width, height)
-    shader.setFloatUniform("cornerRadius", cornerRadius)
-    shader.setFloatUniform("refractionHeight", refractionHeight)
-    shader.setFloatUniform("refractionStrength", refractionStrength)
-    shader.setFloatUniform("dispersion", dispersion)
-    shader.setFloatUniform("tintColor", tint.red, tint.green, tint.blue, tint.alpha)
-    shader.setFloatUniform("isDark", if (isDark) 1f else 0f)
-
-    val blurEffect = RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.MIRROR)
-    val shaderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content")
-    return RenderEffect.createChainEffect(shaderEffect, blurEffect).asComposeRenderEffect()
-}
-
 /**
- * Lightweight high-FPS frosted glass card for scrollable lists, grids, dialpad keys, and settings rows.
+ * Material 3 Expressive Frosted Glass Card for scrollable lists, grids, dialpad keys, and settings rows.
+ * Features tactile spring bounce physics, M3 ripple, expressive rounded corners, and tonal depth.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun LiquidGlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 22.dp,
     accentTint: Color? = null,
     selected: Boolean = false,
     enabled: Boolean = true,
@@ -544,12 +406,12 @@ fun LiquidGlassCard(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.975f else 1f,
+        targetValue = if (isPressed && enabled) 0.972f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
+            stiffness = Spring.StiffnessMediumLow,
         ),
-        label = "glass_card_scale",
+        label = "expressive_card_scale",
     )
 
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
@@ -558,34 +420,37 @@ fun LiquidGlassCard(
         accentTint != null -> accentTint
         else -> null
     }
-    val topFill = remember(activeTint, selected, colors.glassSurfaceElevated) {
+
+    val topFill = remember(activeTint, selected, colors.surfaceContainerHighest, colors.surfaceContainerHigh) {
         if (activeTint != null) {
             Color(
                 ColorUtils.blendARGB(
-                    colors.glassSurfaceElevated.toArgb(),
+                    colors.surfaceContainerHighest.toArgb(),
                     activeTint.toArgb(),
-                    if (selected) 0.36f else 0.24f,
+                    if (selected) 0.38f else 0.22f,
                 )
             )
         } else {
-            colors.glassSurfaceElevated
+            colors.surfaceContainerHighest.copy(alpha = if (colors.isDark) 0.76f else 0.92f)
         }
     }
-    val bottomFill = remember(activeTint, selected, colors.glassSurface) {
+
+    val bottomFill = remember(activeTint, selected, colors.surfaceContainer, colors.surfaceContainerLow) {
         if (activeTint != null) {
             Color(
                 ColorUtils.blendARGB(
-                    colors.glassSurface.toArgb(),
+                    colors.surfaceContainer.toArgb(),
                     activeTint.toArgb(),
-                    if (selected) 0.24f else 0.14f,
+                    if (selected) 0.26f else 0.14f,
                 )
             )
         } else {
-            colors.glassSurface
+            colors.surfaceContainer.copy(alpha = if (colors.isDark) 0.64f else 0.84f)
         }
     }
-    val rimTopColor = remember(selected, colors.primary, colors.glassBorderHighlight) {
-        if (selected) colors.primary.copy(alpha = 0.88f) else colors.glassBorderHighlight
+
+    val rimTopColor = remember(selected, colors.primary, colors.glassBorderHighlight, colors.outlineVariant) {
+        if (selected) colors.primary.copy(alpha = 0.90f) else colors.glassBorderHighlight
     }
 
     val clickableModifier = when {
@@ -619,20 +484,20 @@ fun LiquidGlassCard(
                 )
                 val sheenBrush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (colors.isDark) 0.12f else 0.34f),
+                        Color.White.copy(alpha = if (colors.isDark) 0.10f else 0.26f),
                         Color.Transparent,
                     ),
                     startY = 0f,
-                    endY = (safeH * 0.42f).coerceAtLeast(1f),
+                    endY = (safeH * 0.45f).coerceAtLeast(1f),
                 )
-                val borderBrush = Brush.linearGradient(
+                val borderBrush = Brush.verticalGradient(
                     colors = listOf(
                         rimTopColor,
                         colors.glassBorderSubtle,
-                        rimTopColor.copy(alpha = 0.48f),
+                        rimTopColor.copy(alpha = 0.45f),
                     ),
-                    start = Offset.Zero,
-                    end = Offset(safeW, safeH),
+                    startY = 0f,
+                    endY = safeH,
                 )
                 val strokeWidth = if (selected) 1.5.dp.toPx() else 1.dp.toPx()
 
@@ -660,7 +525,7 @@ fun LiquidGlassCard(
 }
 
 /**
- * Circular Liquid Glass orb button with spring press physics and optional real-time GPU refraction.
+ * Material 3 Expressive circular or pill action button with spring press physics and frosted glass depth.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -679,12 +544,12 @@ fun LiquidGlassCircleButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.90f else 1f,
+        targetValue = if (isPressed && enabled) 0.91f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow,
         ),
-        label = "circle_orb_scale",
+        label = "expressive_circle_btn_scale",
     )
 
     val clickMod = Modifier.combinedClickable(
@@ -706,20 +571,17 @@ fun LiquidGlassCircleButton(
                 .then(clickMod),
             cornerRadius = size / 2f,
             blurRadius = 14.dp,
-            refractionStrength = 16.dp,
-            refractionHeight = size * 0.34f,
-            dispersion = 0.65f,
             accentTint = accentTint,
-            tintAlpha = if (accentTint != null) 0.56f else null,
+            tintAlpha = if (accentTint != null) 0.88f else null,
             elevation = elevation,
             shape = CircleShape,
             contentAlignment = Alignment.Center,
             content = content,
         )
     } else {
-        val fillTop = accentTint?.copy(alpha = 0.92f) ?: colors.glassSurfaceElevated
-        val fillBottom = accentTint?.copy(alpha = 0.78f) ?: colors.glassSurface
-        val borderBrush = Brush.linearGradient(
+        val fillTop = accentTint?.copy(alpha = 0.94f) ?: colors.surfaceContainerHighest
+        val fillBottom = accentTint?.copy(alpha = 0.82f) ?: colors.surfaceContainer
+        val borderBrush = Brush.verticalGradient(
             listOf(
                 colors.glassBorderHighlight,
                 colors.glassBorderSubtle,

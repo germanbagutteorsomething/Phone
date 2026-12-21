@@ -47,12 +47,9 @@ fun LiquidTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(60.dp),
-            cornerRadius = 26.dp,
+            cornerRadius = 28.dp,
             blurRadius = 18.dp,
-            refractionStrength = 14.dp,
-            refractionHeight = 16.dp,
-            dispersion = 0.45f,
-            elevation = 8.dp,
+            elevation = 6.dp,
         ) {
             Row(
                 modifier = Modifier

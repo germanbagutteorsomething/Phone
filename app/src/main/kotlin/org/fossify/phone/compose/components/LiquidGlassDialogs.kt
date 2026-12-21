@@ -96,26 +96,13 @@ fun LiquidGlassDialogShell(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalPhoneColors.current
-    val baseArgb = colors.background.toArgb()
-    val panelTop = remember(colors.isDark, baseArgb) {
-        Color(
-            ColorUtils.blendARGB(
-                baseArgb,
-                if (colors.isDark) 0xFF202D45.toInt() else android.graphics.Color.WHITE,
-                if (colors.isDark) 0.72f else 0.90f,
-            )
-        )
+    val panelTop = remember(colors.isDark, colors.surfaceContainerHighest) {
+        colors.surfaceContainerHighest.copy(alpha = if (colors.isDark) 0.94f else 0.98f)
     }
-    val panelBottom = remember(colors.isDark, baseArgb) {
-        Color(
-            ColorUtils.blendARGB(
-                baseArgb,
-                if (colors.isDark) 0xFF131C2E.toInt() else 0xFFF0F5FF.toInt(),
-                if (colors.isDark) 0.85f else 0.92f,
-            )
-        )
+    val panelBottom = remember(colors.isDark, colors.surfaceContainerHigh) {
+        colors.surfaceContainerHigh.copy(alpha = if (colors.isDark) 0.90f else 0.94f)
     }
-    val shape = RoundedCornerShape(28.dp)
+    val shape = remember { RoundedCornerShape(32.dp) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -125,15 +112,15 @@ fun LiquidGlassDialogShell(
             modifier = Modifier
                 .fillMaxWidth(0.90f)
                 .clip(shape)
-                .background(Brush.linearGradient(listOf(panelTop, panelBottom)))
+                .background(Brush.verticalGradient(listOf(panelTop, panelBottom)))
                 .border(
                     BorderStroke(
                         1.dp,
-                        Brush.linearGradient(listOf(colors.glassBorderHighlight, colors.glassBorderSubtle)),
+                        Brush.verticalGradient(listOf(colors.glassBorderHighlight, colors.outlineVariant.copy(alpha = 0.4f))),
                     ),
                     shape,
                 )
-                .padding(horizontal = 20.dp, vertical = 18.dp),
+                .padding(horizontal = 22.dp, vertical = 20.dp),
         ) {
             Text(
                 text = title,

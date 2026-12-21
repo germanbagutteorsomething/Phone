@@ -174,29 +174,29 @@ private fun LiquidDialpadKey(
         label = "dial_key_scale",
     )
 
-    val shape = remember { RoundedCornerShape(18.dp) }
-    val fillBrush = remember(isPressed, colors.isDark, colors.primary, colors.glassSurfaceElevated, colors.glassSurface) {
+    val shape = remember { RoundedCornerShape(24.dp) }
+    val fillBrush = remember(isPressed, colors.isDark, colors.primaryContainer, colors.surfaceContainerHigh, colors.surfaceContainerHighest) {
         if (isPressed) {
             Brush.linearGradient(
                 listOf(
-                    colors.primary.copy(alpha = 0.38f),
-                    colors.primary.copy(alpha = 0.22f),
+                    colors.primaryContainer,
+                    colors.primaryContainer.copy(alpha = 0.85f),
                 )
             )
         } else {
-            Brush.linearGradient(
+            Brush.verticalGradient(
                 listOf(
-                    colors.glassSurfaceElevated.copy(alpha = if (colors.isDark) 0.48f else 0.78f),
-                    colors.glassSurface.copy(alpha = if (colors.isDark) 0.34f else 0.54f),
+                    colors.surfaceContainerHighest.copy(alpha = if (colors.isDark) 0.82f else 0.94f),
+                    colors.surfaceContainerHigh.copy(alpha = if (colors.isDark) 0.70f else 0.86f),
                 )
             )
         }
     }
-    val borderBrush = remember(isPressed, colors.primary, colors.glassBorderHighlight, colors.glassBorderSubtle) {
-        Brush.linearGradient(
+    val borderBrush = remember(isPressed, colors.primary, colors.glassBorderHighlight, colors.outlineVariant) {
+        Brush.verticalGradient(
             listOf(
-                if (isPressed) colors.primary.copy(alpha = 0.85f) else colors.glassBorderHighlight.copy(alpha = 0.65f),
-                colors.glassBorderSubtle,
+                if (isPressed) colors.primary.copy(alpha = 0.85f) else colors.glassBorderHighlight,
+                colors.outlineVariant.copy(alpha = 0.40f),
             )
         )
     }
