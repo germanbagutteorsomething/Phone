@@ -1,17 +1,120 @@
-name: Release
+name: Build APK & Release
 
 on:
   push:
-    branches: [ main ]
-    paths:
-      - ".fossify/release-marker.txt"
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag name (defaults to v<VERSION_NAME> from gradle.properties)"
+        required: false
+        type: string
+        default: ""
+      prerelease:
+        description: "Mark release as a pre-release"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
 
 jobs:
-  call-release-workflow:
-    name: Release
-    uses: FossifyOrg/.github/.github/workflows/release.yml@main
-    with:
-      track: ${{ vars.GPLAY_TRACK || 'beta' }}
-      rollout: ${{ vars.GPLAY_ROLLOUT || '0.05' }}
-      validate_only: ${{ vars.GPLAY_DRY_RUN == 'true' }}
-    secrets: inherit
+  build-and-release:
+    name: Build APK & Publish Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare debug keystore
+        run: |
+          chmod +x gradlew
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+
+      - name: Configure optional release signing
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ] && [ -n "$STORE_PASSWORD" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "${{ github.workspace }}/release.keystore"
+            {
+              echo "SIGNING_STORE_FILE=${{ github.workspace }}/release.keystore"
+              echo "SIGNING_KEY_ALIAS=$KEY_ALIAS"
+              echo "SIGNING_KEY_PASSWORD=$KEY_PASSWORD"
+              echo "SIGNING_STORE_PASSWORD=$STORE_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Release signing configured."
+          else
+            echo "Release signing secrets not configured; release APK will be built unsigned alongside a signed debug APK."
+          fi
+
+      - name: Build Debug and Release APKs
+        run: ./gradlew assembleDebug assembleRelease --stacktrace
+
+      - name: Resolve release tag and stage APKs
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${{ github.ref_name }}"
+          elif [ -n "${{ inputs.tag_name }}" ]; then
+            TAG="${{ inputs.tag_name }}"
+          else
+            VERSION_NAME=$(grep -E '^VERSION_NAME=' gradle.properties | cut -d'=' -f2 | tr -d '[:space:]')
+            TAG="v${VERSION_NAME}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          mkdir -p dist
+          DEBUG_APK=$(find app/build/outputs/apk/debug -maxdepth 2 -name "*.apk" | head -n 1)
+          RELEASE_APK=$(find app/build/outputs/apk/release -maxdepth 2 -name "*.apk" | head -n 1)
+
+          if [ -n "$DEBUG_APK" ]; then
+            cp "$DEBUG_APK" "dist/Phone-${TAG}-debug.apk"
+          fi
+
+          if [ -n "$RELEASE_APK" ]; then
+            if [[ "$RELEASE_APK" == *"-unsigned.apk" ]]; then
+              cp "$RELEASE_APK" "dist/Phone-${TAG}-release-unsigned.apk"
+            else
+              cp "$RELEASE_APK" "dist/Phone-${TAG}-release.apk"
+            fi
+          fi
+
+          ls -lh dist/
+
+      - name: Upload APK build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-apks-${{ steps.meta.outputs.tag }}
+          path: dist/*.apk
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Phone ${{ steps.meta.outputs.tag }}
+          files: dist/*.apk
+          generate_release_notes: true
+          prerelease: ${{ inputs.prerelease || false }}
+
+      - name: Clean up temporary keystores
+        if: always()
+        run: rm -f "${{ github.workspace }}/release.keystore"
