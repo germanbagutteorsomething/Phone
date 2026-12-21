@@ -43,6 +43,8 @@
     <string name="calls">Calls</string>
     <string name="turn_microphone_on">Turn microphone on</string>
     <string name="turn_microphone_off">Turn microphone off</string>
+    <string name="mute">Mute</string>
+    <string name="unmute">Unmute</string>
     <string name="turn_speaker_on">Turn speaker on</string>
     <string name="turn_speaker_off">Turn speaker off</string>
     <string name="show_dialpad">Show dialpad</string>

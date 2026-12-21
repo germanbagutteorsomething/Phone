@@ -1,6 +1,7 @@
 package org.fossify.phone.compose.screens
 
 import android.provider.CallLog.Calls
+import android.util.LruCache
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -52,9 +53,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,7 +81,9 @@ import com.google.i18n.phonenumbers.NumberParseException
 import com.google.i18n.phonenumbers.PhoneNumberUtil
 import com.google.i18n.phonenumbers.Phonenumber
 import com.google.i18n.phonenumbers.geocoding.PhoneNumberOfflineGeocoder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.fossify.commons.extensions.formatDateOrTime
 import org.fossify.commons.extensions.formatPhoneNumber
 import org.fossify.commons.extensions.formatSecondsToShortTimeString
@@ -138,16 +143,24 @@ fun GlassEmptyState(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(64.dp)
+                        .size(84.dp)
                         .clip(CircleShape)
-                        .background(colors.primary.copy(alpha = 0.16f)),
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    colors.primary.copy(alpha = 0.24f),
+                                    colors.primary.copy(alpha = 0.06f),
+                                )
+                            )
+                        )
+                        .border(1.dp, colors.primary.copy(alpha = 0.35f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = colors.primary,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(36.dp),
                     )
                 }
                 Text(
@@ -220,7 +233,8 @@ fun AlphabetFastScroller(
                 .align(Alignment.CenterEnd)
                 .width(24.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(colors.glassSurface.copy(alpha = 0.55f))
+                .background(colors.glassSurfaceElevated.copy(alpha = 0.65f))
+                .border(0.8.dp, colors.glassBorderSubtle, RoundedCornerShape(12.dp))
                 .onSizeChanged { railHeight = it.height.coerceAtLeast(1) }
                 .pointerInput(letters) {
                     detectVerticalDragGestures(
@@ -617,8 +631,10 @@ fun RecentsTabContent(
         return
     }
 
-    val phoneUtil = remember { PhoneNumberUtil.getInstance() }
-    val geocoder = remember { PhoneNumberOfflineGeocoder.getInstance() }
+    val contactsByName = remember(cachedContacts) {
+        cachedContacts.groupBy { it.name }
+    }
+    val geoCache = remember { LruCache<String, String>(256) }
     val todayCode = remember { DateTime.now().millis.getDayCode() }
     val yesterdayCode = remember { DateTime.now().minusDays(1).millis.getDayCode() }
 
@@ -649,24 +665,34 @@ fun RecentsTabContent(
                             showCurrentYear = false,
                         )
                     }
-                    Text(
-                        text = dateLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.textSecondary,
-                        modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 2.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 10.dp, bottom = 2.dp, start = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.glassSurfaceElevated.copy(alpha = 0.72f))
+                            .border(0.8.dp, colors.glassBorderSubtle, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = dateLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.textSecondary,
+                        )
+                    }
                 }
 
                 is RecentCall -> {
                     val isSelected = selectedIds.contains(entry.id)
-                    val matchingContact = remember(entry.name, entry.phoneNumber, cachedContacts) {
-                        cachedContacts.find { it.name == entry.name && it.doesHavePhoneNumber(entry.phoneNumber) }
+                    val matchingContact = remember(entry.name, entry.phoneNumber, contactsByName) {
+                        contactsByName[entry.name]?.firstOrNull { it.doesHavePhoneNumber(entry.phoneNumber) }
                     }
                     val baseName = matchingContact?.getNameToDisplay() ?: entry.name
-                    val formattedBase = if (baseName == entry.phoneNumber && formatPhoneNumbers) {
-                        baseName.formatPhoneNumber()
-                    } else {
-                        baseName
+                    val formattedBase = remember(baseName, entry.phoneNumber, formatPhoneNumbers) {
+                        if (baseName == entry.phoneNumber && formatPhoneNumbers) {
+                            baseName.formatPhoneNumber()
+                        } else {
+                            baseName
+                        }
                     }
                     val withType = if (entry.specificType.isNotBlank()) {
                         "$formattedBase - ${entry.specificType}"
@@ -691,22 +717,40 @@ fun RecentsTabContent(
                         else -> colors.incomingCall
                     }
 
-                    val geoLocation = remember(entry.phoneNumber, matchingContact) {
-                        val locale = Locale.getDefault()
-                        val defaultCountry = locale.country
-                        val parsed = try {
-                            phoneUtil.parse(entry.phoneNumber, defaultCountry)
-                        } catch (_: NumberParseException) {
-                            null
+                    val geoCacheKey = "${entry.phoneNumber}|${matchingContact != null}"
+                    val geoLocation by produceState<String?>(
+                        initialValue = geoCache.get(geoCacheKey)?.ifEmpty { null },
+                        key1 = geoCacheKey,
+                    ) {
+                        val cached = geoCache.get(geoCacheKey)
+                        if (cached != null) {
+                            value = cached.ifEmpty { null }
+                            return@produceState
                         }
-                        if (parsed != null &&
-                            parsed.countryCodeSource != Phonenumber.PhoneNumber.CountryCodeSource.FROM_DEFAULT_COUNTRY
-                        ) {
-                            val desc = geocoder.getDescriptionForNumber(parsed, locale, defaultCountry)
-                            if (desc.isNotBlank() && (desc != locale.displayCountry || matchingContact == null)) desc else null
-                        } else {
-                            null
+                        if (entry.isUnknownNumber || entry.phoneNumber.length < 6) {
+                            geoCache.put(geoCacheKey, "")
+                            value = null
+                            return@produceState
                         }
+                        val resolved = withContext(Dispatchers.Default) {
+                            val locale = Locale.getDefault()
+                            val defaultCountry = locale.country
+                            val parsed = try {
+                                PhoneNumberUtil.getInstance().parse(entry.phoneNumber, defaultCountry)
+                            } catch (_: NumberParseException) {
+                                null
+                            }
+                            if (parsed != null &&
+                                parsed.countryCodeSource != Phonenumber.PhoneNumber.CountryCodeSource.FROM_DEFAULT_COUNTRY
+                            ) {
+                                val desc = PhoneNumberOfflineGeocoder.getInstance().getDescriptionForNumber(parsed, locale, defaultCountry)
+                                if (desc.isNotBlank() && (desc != locale.displayCountry || matchingContact == null)) desc else ""
+                            } else {
+                                ""
+                            }
+                        }
+                        geoCache.put(geoCacheKey, resolved)
+                        value = resolved.ifEmpty { null }
                     }
 
                     var menuExpanded by remember { mutableStateOf(false) }
@@ -805,9 +849,10 @@ fun RecentsTabContent(
                                     }
                                 }
 
-                                if (geoLocation != null) {
+                                val resolvedGeo = geoLocation
+                                if (!resolvedGeo.isNullOrEmpty()) {
                                     Text(
-                                        text = geoLocation,
+                                        text = resolvedGeo,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colors.textSecondary,
                                         maxLines = 1,

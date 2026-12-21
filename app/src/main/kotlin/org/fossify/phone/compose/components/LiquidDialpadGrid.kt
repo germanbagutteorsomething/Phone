@@ -174,7 +174,7 @@ private fun LiquidDialpadKey(
         label = "dial_key_scale",
     )
 
-    val shape = RoundedCornerShape(18.dp)
+    val shape = remember { RoundedCornerShape(18.dp) }
     val fillBrush = remember(isPressed, colors.isDark, colors.primary, colors.glassSurfaceElevated, colors.glassSurface) {
         if (isPressed) {
             Brush.linearGradient(
@@ -192,20 +192,28 @@ private fun LiquidDialpadKey(
             )
         }
     }
-    val borderBrush = Brush.linearGradient(
-        listOf(
-            if (isPressed) colors.primary.copy(alpha = 0.85f) else colors.glassBorderHighlight.copy(alpha = 0.65f),
-            colors.glassBorderSubtle,
+    val borderBrush = remember(isPressed, colors.primary, colors.glassBorderHighlight, colors.glassBorderSubtle) {
+        Brush.linearGradient(
+            listOf(
+                if (isPressed) colors.primary.copy(alpha = 0.85f) else colors.glassBorderHighlight.copy(alpha = 0.65f),
+                colors.glassBorderSubtle,
+            )
         )
-    )
+    }
 
     Box(
         modifier = modifier
             .height(keyHeight)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .then(
+                if (scale != 1f) {
+                    Modifier.graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .clip(shape)
             .background(fillBrush)
             .border(BorderStroke(1.dp, borderBrush), shape)

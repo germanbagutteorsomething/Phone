@@ -25,12 +25,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallMade
 import androidx.compose.material.icons.automirrored.rounded.CallMissed
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.HeadsetMic
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -738,7 +738,7 @@ fun LiquidAudioRouteDialog(
             routes.forEach { route ->
                 val isSelected = route == selectedRoute
                 val icon = when (route) {
-                    AudioRoute.SPEAKER -> Icons.Rounded.VolumeUp
+                    AudioRoute.SPEAKER -> Icons.AutoMirrored.Rounded.VolumeUp
                     AudioRoute.BLUETOOTH -> Icons.Rounded.BluetoothAudio
                     AudioRoute.WIRED_HEADSET -> Icons.Rounded.HeadsetMic
                     AudioRoute.EARPIECE, AudioRoute.WIRED_OR_EARPIECE -> Icons.Rounded.PhoneInTalk

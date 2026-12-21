@@ -15,7 +15,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -83,9 +82,15 @@ private const val PRISMAL_LIQUID_GLASS_AGSL = """
     uniform float4 tintColor;
     uniform float isDark;
 
-    float sdRoundedBox(float2 p, float2 b, float r) {
+    float2 sdRoundedBoxGrad(float2 p, float2 b, float r, out float dist) {
         float2 q = abs(p) - b + float2(r);
-        return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+        float maxQ = max(q.x, q.y);
+        dist = length(max(q, 0.0)) + min(maxQ, 0.0) - r;
+        float2 s = float2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+        if (maxQ > 0.0) {
+            return s * normalize(max(q, 0.0) + float2(0.0001));
+        }
+        return q.x > q.y ? float2(s.x, 0.0) : float2(0.0, s.y);
     }
 
     float3 sampleClamped(float2 coord) {
@@ -98,17 +103,12 @@ private const val PRISMAL_LIQUID_GLASS_AGSL = """
         float maxRadius = min(halfSize.x, halfSize.y);
         float r = clamp(cornerRadius, 1.0, max(maxRadius, 1.0));
         float2 p = fragCoord - halfSize;
-        float d = sdRoundedBox(p, halfSize, r);
+        float d;
+        float2 normal = sdRoundedBoxGrad(p, halfSize, r, d);
 
         if (d > 1.0) {
             return half4(0.0);
         }
-
-        // Approximate analytic normal via finite difference on SDF
-        float eps = 1.5;
-        float dx = sdRoundedBox(p + float2(eps, 0.0), halfSize, r) - sdRoundedBox(p - float2(eps, 0.0), halfSize, r);
-        float dy = sdRoundedBox(p + float2(0.0, eps), halfSize, r) - sdRoundedBox(p - float2(0.0, eps), halfSize, r);
-        float2 normal = normalize(float2(dx, dy) + float2(0.0001));
 
         // Circular-arc bevel factor near perimeter (-d in 0..refractionHeight)
         float bevelDepth = max(refractionHeight, 2.0);
@@ -263,47 +263,54 @@ fun LiquidAmbientBackdrop(
         Color(0xFF818CF8).copy(alpha = if (colors.isDark) 0.22f else 0.15f)
     }
 
-    Canvas(modifier = modifier) {
-        drawRect(
-            brush = Brush.verticalGradient(listOf(bgTop, colors.background, bgBottom))
-        )
-
-        val w = size.width
-        val h = size.height
-        if (w <= 1f || h <= 1f) return@Canvas
-        val driftX = cos(phase) * w * 0.06f
-        val driftY = sin(phase) * h * 0.04f
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(orbPrimary, Color.Transparent),
-                center = Offset(w * 0.20f + driftX, h * 0.18f + driftY),
-                radius = w * 0.72f,
-            ),
-            radius = w * 0.72f,
-            center = Offset(w * 0.20f + driftX, h * 0.18f + driftY),
-        )
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(orbCyan, Color.Transparent),
-                center = Offset(w * 0.84f - driftX * 0.8f, h * 0.44f - driftY),
-                radius = w * 0.65f,
-            ),
-            radius = w * 0.65f,
-            center = Offset(w * 0.84f - driftX * 0.8f, h * 0.44f - driftY),
-        )
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(orbViolet, Color.Transparent),
-                center = Offset(w * 0.42f + driftY * 0.7f, h * 0.86f + driftX * 0.5f),
-                radius = w * 0.70f,
-            ),
-            radius = w * 0.70f,
-            center = Offset(w * 0.42f + driftY * 0.7f, h * 0.86f + driftX * 0.5f),
-        )
+    val bgBrush = remember(bgTop, colors.background, bgBottom) {
+        Brush.verticalGradient(listOf(bgTop, colors.background, bgBottom))
     }
+
+    Box(
+        modifier = modifier
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                if (w <= 1f || h <= 1f) {
+                    onDrawBehind { }
+                } else {
+                    val r1 = (w * 0.72f).coerceAtLeast(1f)
+                    val r2 = (w * 0.65f).coerceAtLeast(1f)
+                    val r3 = (w * 0.70f).coerceAtLeast(1f)
+                    val brush1 = Brush.radialGradient(
+                        colors = listOf(orbPrimary, Color.Transparent),
+                        center = Offset.Zero,
+                        radius = r1,
+                    )
+                    val brush2 = Brush.radialGradient(
+                        colors = listOf(orbCyan, Color.Transparent),
+                        center = Offset.Zero,
+                        radius = r2,
+                    )
+                    val brush3 = Brush.radialGradient(
+                        colors = listOf(orbViolet, Color.Transparent),
+                        center = Offset.Zero,
+                        radius = r3,
+                    )
+                    onDrawBehind {
+                        drawRect(brush = bgBrush)
+                        val driftX = if (animate) cos(phase) * w * 0.055f else 0f
+                        val driftY = if (animate) sin(phase) * h * 0.035f else 0f
+
+                        translate(left = w * 0.20f + driftX, top = h * 0.18f + driftY) {
+                            drawCircle(brush = brush1, radius = r1, center = Offset.Zero)
+                        }
+                        translate(left = w * 0.84f - driftX * 0.8f, top = h * 0.44f - driftY) {
+                            drawCircle(brush = brush2, radius = r2, center = Offset.Zero)
+                        }
+                        translate(left = w * 0.42f + driftY * 0.7f, top = h * 0.86f + driftX * 0.5f) {
+                            drawCircle(brush = brush3, radius = r3, center = Offset.Zero)
+                        }
+                    }
+                }
+            }
+    )
 }
 
 /**
@@ -356,6 +363,7 @@ fun LiquidGlassSurface(
     }
 
     val renderEffect = remember(
+        backdropState != null,
         runtimeShader,
         selfSize,
         cornerPx,
@@ -367,6 +375,8 @@ fun LiquidGlassSurface(
         colors.isDark,
     ) {
         when {
+            backdropState == null -> null
+
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 runtimeShader != null &&
                 selfSize.width > 2f &&
@@ -542,11 +552,40 @@ fun LiquidGlassCard(
         label = "glass_card_scale",
     )
 
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val activeTint = when {
         selected -> colors.primary
         accentTint != null -> accentTint
         else -> null
+    }
+    val topFill = remember(activeTint, selected, colors.glassSurfaceElevated) {
+        if (activeTint != null) {
+            Color(
+                ColorUtils.blendARGB(
+                    colors.glassSurfaceElevated.toArgb(),
+                    activeTint.toArgb(),
+                    if (selected) 0.36f else 0.24f,
+                )
+            )
+        } else {
+            colors.glassSurfaceElevated
+        }
+    }
+    val bottomFill = remember(activeTint, selected, colors.glassSurface) {
+        if (activeTint != null) {
+            Color(
+                ColorUtils.blendARGB(
+                    colors.glassSurface.toArgb(),
+                    activeTint.toArgb(),
+                    if (selected) 0.24f else 0.14f,
+                )
+            )
+        } else {
+            colors.glassSurface
+        }
+    }
+    val rimTopColor = remember(selected, colors.primary, colors.glassBorderHighlight) {
+        if (selected) colors.primary.copy(alpha = 0.88f) else colors.glassBorderHighlight
     }
 
     val clickableModifier = when {
@@ -563,33 +602,14 @@ fun LiquidGlassCard(
     Box(
         modifier = modifier
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                if (scale != 1f) {
+                    scaleX = scale
+                    scaleY = scale
+                }
             }
             .clip(shape)
             .drawWithCache {
                 val radiusPx = cornerRadius.toPx()
-                val topFill = when {
-                    activeTint != null -> Color(
-                        ColorUtils.blendARGB(
-                            colors.glassSurfaceElevated.toArgb(),
-                            activeTint.toArgb(),
-                            if (selected) 0.36f else 0.24f,
-                        )
-                    )
-                    else -> colors.glassSurfaceElevated
-                }
-                val bottomFill = when {
-                    activeTint != null -> Color(
-                        ColorUtils.blendARGB(
-                            colors.glassSurface.toArgb(),
-                            activeTint.toArgb(),
-                            if (selected) 0.24f else 0.14f,
-                        )
-                    )
-                    else -> colors.glassSurface
-                }
-
                 val safeW = size.width.coerceAtLeast(1f)
                 val safeH = size.height.coerceAtLeast(1f)
                 val bodyBrush = Brush.linearGradient(
@@ -599,22 +619,17 @@ fun LiquidGlassCard(
                 )
                 val sheenBrush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (colors.isDark) 0.11f else 0.32f),
+                        Color.White.copy(alpha = if (colors.isDark) 0.12f else 0.34f),
                         Color.Transparent,
                     ),
                     startY = 0f,
-                    endY = (safeH * 0.45f).coerceAtLeast(1f),
+                    endY = (safeH * 0.42f).coerceAtLeast(1f),
                 )
-                val rimTopColor = if (selected) {
-                    colors.primary.copy(alpha = 0.85f)
-                } else {
-                    colors.glassBorderHighlight
-                }
                 val borderBrush = Brush.linearGradient(
                     colors = listOf(
                         rimTopColor,
                         colors.glassBorderSubtle,
-                        rimTopColor.copy(alpha = 0.45f),
+                        rimTopColor.copy(alpha = 0.48f),
                     ),
                     start = Offset.Zero,
                     end = Offset(safeW, safeH),

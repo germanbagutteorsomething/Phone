@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,42 +68,61 @@ fun ContactAvatar(
     val context = LocalContext.current
     val colors = LocalPhoneColors.current
 
-    val bitmap by produceState<ImageBitmap?>(initialValue = AvatarBitmapCache.cache.get(photoUri.orEmpty()), key1 = photoUri) {
-        if (photoUri.isNullOrBlank()) {
-            value = null
-            return@produceState
-        }
-        AvatarBitmapCache.cache.get(photoUri)?.let { cached ->
-            value = cached
-            return@produceState
-        }
-        val decoded = withContext(Dispatchers.IO) {
-            runCatching {
-                val uri = Uri.parse(photoUri)
-                val rawBitmap: Bitmap? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val src = ImageDecoder.createSource(context.contentResolver, uri)
-                    ImageDecoder.decodeBitmap(src) { decoder, _, _ ->
-                        decoder.setTargetSize(220, 220)
+    val bitmap: ImageBitmap? = if (photoUri.isNullOrBlank()) {
+        null
+    } else {
+        val loaded by produceState<ImageBitmap?>(
+            initialValue = AvatarBitmapCache.cache.get(photoUri),
+            key1 = photoUri,
+        ) {
+            AvatarBitmapCache.cache.get(photoUri)?.let { cached ->
+                value = cached
+                return@produceState
+            }
+            val decoded = withContext(Dispatchers.IO) {
+                runCatching {
+                    val uri = Uri.parse(photoUri)
+                    val rawBitmap: Bitmap? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        val src = ImageDecoder.createSource(context.contentResolver, uri)
+                        ImageDecoder.decodeBitmap(src) { decoder, _, _ ->
+                            decoder.setTargetSize(220, 220)
+                        }
+                    } else {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            BitmapFactory.decodeStream(stream)
+                        }
                     }
-                } else {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        BitmapFactory.decodeStream(stream)
-                    }
-                }
-                rawBitmap?.asImageBitmap()
-            }.getOrNull()
+                    rawBitmap?.asImageBitmap()
+                }.getOrNull()
+            }
+            if (decoded != null) {
+                AvatarBitmapCache.cache.put(photoUri, decoded)
+            }
+            value = decoded
         }
-        if (decoded != null) {
-            AvatarBitmapCache.cache.put(photoUri, decoded)
-        }
-        value = decoded
+        loaded
     }
 
-    val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString().orEmpty()
-    val tint = if (name.isNotBlank()) {
-        AVATAR_PALETTE[abs(name.hashCode()) % AVATAR_PALETTE.size]
-    } else {
-        colors.primary
+    val initial = remember(name) {
+        name.trim().firstOrNull()?.uppercaseChar()?.toString().orEmpty()
+    }
+    val tint = remember(name, colors.primary) {
+        if (name.isNotBlank()) {
+            AVATAR_PALETTE[abs(name.hashCode()) % AVATAR_PALETTE.size]
+        } else {
+            colors.primary
+        }
+    }
+    val bgBrush = remember(tint) {
+        Brush.linearGradient(
+            colors = listOf(
+                tint.copy(alpha = 0.90f),
+                tint.copy(alpha = 0.54f),
+            )
+        )
+    }
+    val borderStroke = remember(colors.glassBorderHighlight) {
+        BorderStroke(1.dp, colors.glassBorderHighlight.copy(alpha = 0.78f))
     }
 
     val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
@@ -111,18 +131,8 @@ fun ContactAvatar(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        tint.copy(alpha = 0.86f),
-                        tint.copy(alpha = 0.56f),
-                    )
-                )
-            )
-            .border(
-                border = BorderStroke(1.dp, colors.glassBorderHighlight.copy(alpha = 0.72f)),
-                shape = CircleShape,
-            )
+            .background(brush = bgBrush)
+            .border(border = borderStroke, shape = CircleShape)
             .then(clickMod),
         contentAlignment = Alignment.Center,
     ) {

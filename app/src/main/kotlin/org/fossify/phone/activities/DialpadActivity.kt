@@ -42,6 +42,7 @@ import java.util.Locale
 
 class DialpadActivity : SimpleActivity() {
     private var allContacts = ArrayList<Contact>()
+    private var indexedContacts: List<Pair<Contact, String>> = emptyList()
     private var speedDialValues = ArrayList<SpeedDial>()
     private var privateCursor: Cursor? = null
     private var toneGeneratorHelper: ToneGeneratorHelper? = null
@@ -163,6 +164,21 @@ class DialpadActivity : SimpleActivity() {
             allContacts.sort()
         }
 
+        indexedContacts = allContacts.map { contact ->
+            var convertedName = KeypadHelper.convertKeypadLettersToDigits(
+                contact.name.normalizeString()
+            ).filterNot { it.isWhitespace() }
+
+            if (hasRussianLocale) {
+                val sb = StringBuilder(convertedName.length)
+                convertedName.lowercase(Locale.getDefault()).forEach { char ->
+                    sb.append(russianCharsMap.getOrElse(char) { char })
+                }
+                convertedName = sb.toString()
+            }
+            contact to convertedName
+        }
+
         runOnUiThread {
             if (!checkDialIntent() && uiState.value.inputNumber.isEmpty()) {
                 dialpadValueChanged("")
@@ -216,22 +232,21 @@ class DialpadActivity : SimpleActivity() {
             return
         }
 
-        val filtered = allContacts.filter { contact ->
-            var convertedName = KeypadHelper.convertKeypadLettersToDigits(
-                contact.name.normalizeString()
-            ).filterNot { it.isWhitespace() }
-
-            if (hasRussianLocale) {
-                var currConvertedName = ""
-                convertedName.lowercase(Locale.getDefault()).forEach { char ->
-                    val convertedChar = russianCharsMap.getOrElse(char) { char }
-                    currConvertedName += convertedChar
+        val filtered = if (text.isEmpty()) {
+            allContacts
+        } else {
+            val numberMatches = HashSet<Int>(32)
+            val result = ArrayList<Contact>(32)
+            for ((contact, t9Key) in indexedContacts) {
+                val isNumMatch = contact.doesContainPhoneNumber(text)
+                if (isNumMatch || t9Key.contains(text, true)) {
+                    if (isNumMatch) numberMatches.add(contact.rawId)
+                    result.add(contact)
                 }
-                convertedName = currConvertedName
             }
-
-            contact.doesContainPhoneNumber(text) || convertedName.contains(text, true)
-        }.sortedWith(compareBy { !it.doesContainPhoneNumber(text) })
+            result.sortWith(compareBy { !numberMatches.contains(it.rawId) })
+            result
+        }
 
         uiState.update { it.copy(matchingContacts = filtered) }
     }

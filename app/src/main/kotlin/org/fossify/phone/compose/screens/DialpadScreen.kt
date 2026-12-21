@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -99,6 +100,7 @@ fun DialpadScreen(
     }
 
     LiquidGlassBackdropContainer(
+        animateOrbs = false,
         overlay = {
             // Layer 2: Floating Glass Top Bar
             LiquidTopBar(
@@ -152,10 +154,15 @@ fun DialpadScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Spacer(modifier = Modifier.width(48.dp))
+                            val numberSp = when {
+                                state.inputNumber.length > 17 -> 19f
+                                state.inputNumber.length > 12 -> 24f
+                                else -> 30f
+                            }
                             Text(
                                 text = state.inputNumber,
                                 style = MaterialTheme.typography.displaySmall.copy(
-                                    fontSize = (30 * colors.fontScale).sp,
+                                    fontSize = (numberSp * colors.fontScale).sp,
                                     fontWeight = FontWeight.Medium,
                                     fontFeatureSettings = "tnum",
                                 ),
@@ -167,11 +174,14 @@ fun DialpadScreen(
                                     .weight(1f)
                                     .testTag("dialpad_number_display"),
                             )
+                            val hasInput = state.inputNumber.isNotEmpty()
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
+                                    .alpha(if (hasInput) 1f else 0.32f)
                                     .clip(RoundedCornerShape(24.dp))
                                     .combinedClickable(
+                                        enabled = hasInput,
                                         onClick = onBackspaceClick,
                                         onLongClick = onBackspaceLongClick,
                                     )

@@ -7,12 +7,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -56,9 +59,11 @@ fun ConferenceScreen(
     onEndParticipant: (ConferenceParticipantUi) -> Unit,
 ) {
     val colors = LocalPhoneColors.current
+    val topPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp
 
     LiquidGlassBackdropContainer(
         modifier = Modifier.fillMaxSize(),
+        animateOrbs = false,
         overlay = {
             LiquidTopBar(
                 title = stringResource(id = R.string.conference),
@@ -82,7 +87,7 @@ fun ConferenceScreen(
                     contentPadding = PaddingValues(
                         start = 14.dp,
                         end = 14.dp,
-                        top = 112.dp,
+                        top = topPadding,
                         bottom = 28.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),

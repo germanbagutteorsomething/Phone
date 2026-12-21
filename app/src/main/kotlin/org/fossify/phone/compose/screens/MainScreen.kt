@@ -1,8 +1,10 @@
 package org.fossify.phone.compose.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -32,8 +34,11 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Message
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.StarBorder
@@ -48,7 +53,6 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
-import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -68,11 +72,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -224,6 +231,7 @@ fun MainScreen(
     val listContentPadding = PaddingValues(top = topOverlayPadding, bottom = bottomOverlayPadding)
 
     LiquidGlassBackdropContainer(
+        animateOrbs = false,
         overlay = {
             // Layer 2: Floating Liquid Glass Top Search Bar or Contextual Action Bar
             Box(
@@ -357,20 +365,30 @@ fun MainScreen(
                                 }
                                 val label = stringResource(id = labelRes)
                                 val pillShape = RoundedCornerShape(26.dp)
+                                val pillBg by animateColorAsState(
+                                    targetValue = if (selected) colors.primary.copy(alpha = 0.24f) else Color.Transparent,
+                                    animationSpec = tween(180),
+                                    label = "tab_pill_bg",
+                                )
+                                val pillBorder by animateColorAsState(
+                                    targetValue = if (selected) colors.primary.copy(alpha = 0.58f) else Color.Transparent,
+                                    animationSpec = tween(180),
+                                    label = "tab_pill_border",
+                                )
+                                val contentTint by animateColorAsState(
+                                    targetValue = if (selected) colors.primary else colors.textSecondary,
+                                    animationSpec = tween(180),
+                                    label = "tab_content_tint",
+                                )
 
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(52.dp)
                                         .clip(pillShape)
+                                        .background(pillBg, pillShape)
                                         .then(
-                                            if (selected) {
-                                                Modifier
-                                                    .background(colors.primary.copy(alpha = 0.24f), pillShape)
-                                                    .border(1.dp, colors.primary.copy(alpha = 0.55f), pillShape)
-                                            } else {
-                                                Modifier
-                                            }
+                                            if (selected) Modifier.border(1.dp, pillBorder, pillShape) else Modifier
                                         )
                                         .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
@@ -393,13 +411,13 @@ fun MainScreen(
                                         Icon(
                                             imageVector = if (selected) selectedIcon else unselectedIcon,
                                             contentDescription = label,
-                                            tint = if (selected) colors.primary else colors.textSecondary,
+                                            tint = contentTint,
                                             modifier = Modifier.size(21.dp),
                                         )
                                         Text(
                                             text = label,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (selected) colors.primary else colors.textSecondary,
+                                            color = contentTint,
                                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -616,6 +634,7 @@ private fun FloatingSearchGlassBar(
     onMoreApps: () -> Unit,
 ) {
     val colors = LocalPhoneColors.current
+    val focusManager = LocalFocusManager.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     LiquidGlassSurface(
@@ -641,7 +660,7 @@ private fun FloatingSearchGlassBar(
                 tint = colors.textSecondary,
                 modifier = Modifier
                     .padding(start = 12.dp, end = 8.dp)
-                    .size(22.dp),
+                    .size(21.dp),
             )
 
             Box(
@@ -659,6 +678,8 @@ private fun FloatingSearchGlassBar(
                     value = query,
                     onValueChange = onQueryChange,
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
                     cursorBrush = SolidColor(colors.primary),
                     modifier = Modifier
@@ -710,7 +731,7 @@ private fun FloatingSearchGlassBar(
             if (currentTab != PhoneTab.RECENTS) {
                 IconButton(onClick = onSort) {
                     Icon(
-                        imageVector = Icons.Rounded.Sort,
+                        imageVector = Icons.AutoMirrored.Rounded.Sort,
                         contentDescription = stringResource(id = R.string.sort_by),
                         tint = colors.textPrimary,
                         modifier = Modifier.size(21.dp),

@@ -226,6 +226,7 @@ class MainActivity : SimpleActivity(), MainScreenActions {
 
     override fun onDestroy() {
         super.onDestroy()
+        mainHandler.removeCallbacksAndMessages(null)
         EventBus.getDefault().unregister(this)
     }
 

@@ -39,11 +39,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.automirrored.rounded.CallMerge
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AddIcCall
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
-import androidx.compose.material.icons.rounded.CallMerge
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -53,7 +54,6 @@ import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.SwapCalls
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -151,16 +151,22 @@ fun CallScreen(
     val colors = LocalPhoneColors.current
     val displayName = state.callerName.ifBlank { stringResource(id = R.string.unknown_caller) }
 
-    val pulseTransition = rememberInfiniteTransition(label = "call_pulse")
-    val pulseScale by pulseTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.24f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "pulse_scale",
-    )
+    val isRingingActive = state.isIncomingRinging && !state.isCallEnded
+    val pulseScale = if (isRingingActive) {
+        val pulseTransition = rememberInfiniteTransition(label = "call_pulse")
+        val anim by pulseTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.24f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "pulse_scale",
+        )
+        anim
+    } else {
+        1f
+    }
 
     val backdropAccent = when {
         state.isCallEnded -> colors.danger
@@ -315,34 +321,43 @@ fun CallScreen(
                             val micDesc = stringResource(
                                 id = if (state.isMicrophoneOff) R.string.turn_microphone_on else R.string.turn_microphone_off
                             )
+                            val micShort = stringResource(
+                                id = if (state.isMicrophoneOff) R.string.unmute else R.string.mute
+                            )
                             val speakerDesc = if (state.supportedAudioRoutes.contains(AudioRoute.BLUETOOTH)) {
                                 stringResource(id = R.string.choose_audio_route)
                             } else {
                                 stringResource(id = if (state.audioRoute == AudioRoute.SPEAKER) R.string.turn_speaker_off else R.string.turn_speaker_on)
                             }
+                            val speakerShort = stringResource(
+                                id = if (state.audioRoute == AudioRoute.BLUETOOTH) R.string.audio_route_bluetooth else R.string.audio_route_speaker
+                            )
                             val speakerIcon = when (state.audioRoute) {
                                 AudioRoute.BLUETOOTH -> Icons.Rounded.BluetoothAudio
-                                AudioRoute.SPEAKER -> Icons.Rounded.VolumeUp
-                                else -> Icons.Rounded.VolumeUp
+                                AudioRoute.SPEAKER -> Icons.AutoMirrored.Rounded.VolumeUp
+                                else -> Icons.AutoMirrored.Rounded.VolumeUp
                             }
                             val dialpadDesc = stringResource(id = R.string.show_dialpad)
+                            val dialpadShort = stringResource(id = R.string.dialpad)
                             val holdDesc = stringResource(id = if (state.isOnHold) R.string.resume_call else R.string.hold_call)
                             val addDesc = stringResource(id = R.string.call_add)
                             val swapDesc = stringResource(id = R.string.call_swap)
                             val mergeDesc = stringResource(id = R.string.call_merge)
                             val manageDesc = stringResource(id = R.string.conference_manage)
+                            val manageShort = stringResource(id = R.string.conference)
 
                             FlowRow(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
-                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                                    .padding(horizontal = 14.dp, vertical = 18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
                                 maxItemsInEachRow = 3,
                             ) {
                                 CallControlGlassButton(
                                     icon = Icons.Rounded.MicOff,
-                                    label = micDesc,
+                                    shortLabel = micShort,
+                                    contentDesc = micDesc,
                                     active = state.isMicrophoneOff,
                                     enabled = !state.isCallEnded,
                                     testTag = "call_mic_button",
@@ -351,7 +366,8 @@ fun CallScreen(
                                 )
                                 CallControlGlassButton(
                                     icon = speakerIcon,
-                                    label = speakerDesc,
+                                    shortLabel = speakerShort,
+                                    contentDesc = speakerDesc,
                                     active = state.audioRoute != AudioRoute.EARPIECE && state.audioRoute != AudioRoute.WIRED_HEADSET,
                                     enabled = !state.isCallEnded,
                                     testTag = "call_speaker_button",
@@ -360,7 +376,8 @@ fun CallScreen(
                                 )
                                 CallControlGlassButton(
                                     icon = Icons.Rounded.Dialpad,
-                                    label = dialpadDesc,
+                                    shortLabel = dialpadShort,
+                                    contentDesc = dialpadDesc,
                                     active = state.showInCallDialpad,
                                     enabled = !state.isCallEnded,
                                     testTag = "call_dialpad_button",
@@ -371,7 +388,8 @@ fun CallScreen(
                                 if (!state.hasTwoCalls) {
                                     CallControlGlassButton(
                                         icon = Icons.Rounded.Pause,
-                                        label = holdDesc,
+                                        shortLabel = holdDesc,
+                                        contentDesc = holdDesc,
                                         active = state.isOnHold,
                                         enabled = state.singleCallActionsEnabled && !state.isCallEnded,
                                         testTag = "call_hold_button",
@@ -380,7 +398,8 @@ fun CallScreen(
                                     )
                                     CallControlGlassButton(
                                         icon = Icons.Rounded.AddIcCall,
-                                        label = addDesc,
+                                        shortLabel = addDesc,
+                                        contentDesc = addDesc,
                                         active = false,
                                         enabled = state.singleCallActionsEnabled && !state.isCallEnded,
                                         testTag = "call_add_button",
@@ -390,7 +409,8 @@ fun CallScreen(
                                 } else {
                                     CallControlGlassButton(
                                         icon = Icons.Rounded.SwapCalls,
-                                        label = swapDesc,
+                                        shortLabel = swapDesc,
+                                        contentDesc = swapDesc,
                                         active = false,
                                         enabled = state.twoCallActionsEnabled && !state.isCallEnded,
                                         testTag = "call_swap_button",
@@ -398,8 +418,9 @@ fun CallScreen(
                                         onLongClick = { actions.onControlLongPress(swapDesc) },
                                     )
                                     CallControlGlassButton(
-                                        icon = Icons.Rounded.CallMerge,
-                                        label = mergeDesc,
+                                        icon = Icons.AutoMirrored.Rounded.CallMerge,
+                                        shortLabel = mergeDesc,
+                                        contentDesc = mergeDesc,
                                         active = false,
                                         enabled = state.twoCallActionsEnabled && !state.isCallEnded,
                                         testTag = "call_merge_button",
@@ -411,7 +432,8 @@ fun CallScreen(
                                 if (state.canManageConference) {
                                     CallControlGlassButton(
                                         icon = Icons.Rounded.Groups,
-                                        label = manageDesc,
+                                        shortLabel = manageShort,
+                                        contentDesc = manageDesc,
                                         active = false,
                                         enabled = !state.isCallEnded,
                                         testTag = "call_manage_conference_button",
@@ -521,7 +543,19 @@ fun CallScreen(
             Spacer(modifier = Modifier.height(if (state.hasTwoCalls) 76.dp else 44.dp))
 
             Box(contentAlignment = Alignment.Center) {
-                if (state.isIncomingRinging && !state.isCallEnded) {
+                if (isRingingActive) {
+                    Box(
+                        modifier = Modifier
+                            .size(134.dp)
+                            .graphicsLayer {
+                                val outer = 1f + (pulseScale - 1f) * 1.25f
+                                scaleX = outer
+                                scaleY = outer
+                            }
+                            .clip(CircleShape)
+                            .background(colors.incomingCall.copy(alpha = 0.12f))
+                            .border(1.dp, colors.incomingCall.copy(alpha = 0.25f), CircleShape)
+                    )
                     Box(
                         modifier = Modifier
                             .size(120.dp)
@@ -562,35 +596,42 @@ fun CallScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (state.simId != null) {
-                    val simColor = state.simColor?.let { Color(it) } ?: colors.primary
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(simColor.copy(alpha = 0.26f))
-                            .border(1.dp, simColor.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = "SIM ${state.simId}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.textPrimary,
-                        )
+            if (state.statusText.isNotBlank() || state.simId != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(colors.glassSurface)
+                        .border(1.dp, colors.glassBorderSubtle, RoundedCornerShape(18.dp))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    if (state.simId != null) {
+                        val simColor = state.simColor?.let { Color(it) } ?: colors.primary
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(simColor.copy(alpha = 0.26f))
+                                .border(1.dp, simColor.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "SIM ${state.simId}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textPrimary,
+                            )
+                        }
                     }
-                }
 
-                Text(
-                    text = state.statusText,
-                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                    color = colors.textSecondary,
-                    modifier = Modifier.testTag("call_status_label"),
-                )
+                    Text(
+                        text = state.statusText,
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                        color = colors.textSecondary,
+                        modifier = Modifier.testTag("call_status_label"),
+                    )
+                }
             }
 
             if (state.isOnHold) {
@@ -626,7 +667,8 @@ fun CallScreen(
 @Composable
 private fun CallControlGlassButton(
     icon: ImageVector,
-    label: String,
+    shortLabel: String,
+    contentDesc: String,
     active: Boolean,
     enabled: Boolean,
     testTag: String,
@@ -638,26 +680,41 @@ private fun CallControlGlassButton(
     val bgTint = if (active) colors.primary else colors.glassSurfaceElevated
     val borderColor = if (active) colors.primary else colors.glassBorderHighlight.copy(alpha = 0.65f)
 
-    Box(
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .size(64.dp)
-            .graphicsLayer { alpha = if (enabled) 1f else 0.38f }
-            .clip(CircleShape)
-            .background(bgTint)
-            .border(1.dp, borderColor, CircleShape)
-            .combinedClickable(
-                enabled = enabled,
-                onClick = onClick,
-                onLongClick = onLongClick,
-            )
-            .testTag(testTag),
-        contentAlignment = Alignment.Center,
+            .width(78.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.38f },
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(26.dp),
+        Box(
+            modifier = Modifier
+                .size(62.dp)
+                .clip(CircleShape)
+                .background(bgTint)
+                .border(1.dp, borderColor, CircleShape)
+                .combinedClickable(
+                    enabled = enabled,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                )
+                .testTag(testTag),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDesc,
+                tint = tint,
+                modifier = Modifier.size(25.dp),
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = shortLabel,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            color = if (active) colors.primary else colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
         )
     }
 }

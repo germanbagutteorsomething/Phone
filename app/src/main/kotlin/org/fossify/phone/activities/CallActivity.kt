@@ -125,7 +125,7 @@ class CallActivity : SimpleActivity(), CallScreenActions {
     override fun onDestroy() {
         super.onDestroy()
         CallManager.removeListener(callCallback)
-        callDurationHandler.removeCallbacks(updateCallDurationTask)
+        callDurationHandler.removeCallbacksAndMessages(null)
         disableProximitySensor()
         if (screenOnWakeLock?.isHeld == true) {
             screenOnWakeLock?.release()
@@ -322,7 +322,7 @@ class CallActivity : SimpleActivity(), CallScreenActions {
                         statusText = "${callDuration.getFormattedDuration()} (${getString(R.string.call_ended)})",
                     )
                 }
-                Handler(mainLooper).postDelayed(3000) {
+                callDurationHandler.postDelayed(3000) {
                     safeFinishAndRemoveTask()
                 }
             } else {

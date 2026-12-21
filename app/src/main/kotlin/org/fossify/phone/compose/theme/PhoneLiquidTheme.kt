@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -27,7 +28,20 @@ import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.helpers.FONT_SIZE_EXTRA_LARGE
 import org.fossify.commons.helpers.FONT_SIZE_LARGE
 import org.fossify.commons.helpers.FONT_SIZE_SMALL
+import org.fossify.phone.R
 import org.fossify.phone.extensions.config
+
+private val DisplayFontFamily = FontFamily(
+    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
+    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
+    Font(R.font.plus_jakarta_sans, FontWeight.Bold),
+)
+
+private val BodyFontFamily = FontFamily(
+    Font(R.font.inter, FontWeight.Normal),
+    Font(R.font.inter, FontWeight.Medium),
+    Font(R.font.inter, FontWeight.SemiBold),
+)
 
 @Immutable
 data class PhoneThemeColors(
@@ -91,10 +105,10 @@ fun Context.readPhoneThemeColors(): PhoneThemeColors {
         textSecondary = Color(textInt).copy(alpha = 0.68f),
         primary = Color(primaryInt),
         onPrimary = Color(onPrimaryInt),
-        glassSurface = if (isDark) Color(0x22DCE8FF) else Color(0x94FFFFFF),
-        glassSurfaceElevated = if (isDark) Color(0x34DCE8FF) else Color(0xB8FFFFFF),
-        glassBorderHighlight = if (isDark) Color(0x78FFFFFF) else Color(0xEAFFFFFF),
-        glassBorderSubtle = if (isDark) Color(0x24FFFFFF) else Color(0x55FFFFFF),
+        glassSurface = if (isDark) Color(0x28DCE8FF) else Color(0x9EFFFFFF),
+        glassSurfaceElevated = if (isDark) Color(0x3ADCE8FF) else Color(0xC6FFFFFF),
+        glassBorderHighlight = if (isDark) Color(0x84FFFFFF) else Color(0xF2FFFFFF),
+        glassBorderSubtle = if (isDark) Color(0x28FFFFFF) else Color(0x66FFFFFF),
         fontScale = fontScale,
     )
 }
@@ -144,50 +158,52 @@ fun PhoneLiquidTheme(
     val scale = phoneColors.fontScale
     val typography = Typography(
         displaySmall = TextStyle(
-            fontFamily = FontFamily.SansSerif,
+            fontFamily = DisplayFontFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = (32 * scale).sp,
             lineHeight = (38 * scale).sp,
-            letterSpacing = (-0.4).sp,
+            letterSpacing = (-0.5).sp,
         ),
         headlineMedium = TextStyle(
-            fontFamily = FontFamily.SansSerif,
+            fontFamily = DisplayFontFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = (24 * scale).sp,
             lineHeight = (30 * scale).sp,
+            letterSpacing = (-0.3).sp,
         ),
         titleLarge = TextStyle(
-            fontFamily = FontFamily.SansSerif,
+            fontFamily = DisplayFontFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = (20 * scale).sp,
             lineHeight = (26 * scale).sp,
+            letterSpacing = (-0.2).sp,
         ),
         titleMedium = TextStyle(
-            fontFamily = FontFamily.SansSerif,
-            fontWeight = FontWeight.Medium,
+            fontFamily = BodyFontFamily,
+            fontWeight = FontWeight.SemiBold,
             fontSize = (16 * scale).sp,
             lineHeight = (22 * scale).sp,
         ),
         bodyLarge = TextStyle(
-            fontFamily = FontFamily.SansSerif,
+            fontFamily = BodyFontFamily,
             fontWeight = FontWeight.Normal,
             fontSize = (15 * scale).sp,
             lineHeight = (21 * scale).sp,
         ),
         bodyMedium = TextStyle(
-            fontFamily = FontFamily.SansSerif,
+            fontFamily = BodyFontFamily,
             fontWeight = FontWeight.Normal,
             fontSize = (13.5f * scale).sp,
             lineHeight = (19 * scale).sp,
         ),
         labelLarge = TextStyle(
-            fontFamily = FontFamily.SansSerif,
+            fontFamily = BodyFontFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = (13 * scale).sp,
             lineHeight = (16 * scale).sp,
         ),
         labelSmall = TextStyle(
-            fontFamily = FontFamily.SansSerif,
+            fontFamily = BodyFontFamily,
             fontWeight = FontWeight.Medium,
             fontSize = (11 * scale).sp,
             lineHeight = (14 * scale).sp,
