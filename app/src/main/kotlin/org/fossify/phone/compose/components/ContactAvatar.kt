@@ -47,14 +47,16 @@ private object AvatarBitmapCache {
 }
 
 private val AVATAR_PALETTE = listOf(
-    Color(0xFF0EA5E9),
-    Color(0xFF6366F1),
-    Color(0xFF10B981),
-    Color(0xFFF59E0B),
-    Color(0xFFEC4899),
-    Color(0xFF8B5CF6),
-    Color(0xFF14B8A6),
-    Color(0xFFF97316),
+    Color(0xFF007A55), // Deep emerald
+    Color(0xFF1E88E5), // Royal blue
+    Color(0xFF00897B), // Teal
+    Color(0xFF5C6BC0), // Indigo
+    Color(0xFFC07A10), // Warm amber
+    Color(0xFF7E57C2), // Purple
+    Color(0xFF2E7D32), // Forest green
+    Color(0xFF455A64), // Slate
+    Color(0xFFD81B60), // Rose
+    Color(0xFF0097A7), // Cyan
 )
 
 @Composable
@@ -103,26 +105,36 @@ fun ContactAvatar(
         loaded
     }
 
-    val initial = remember(name) {
-        name.trim().firstOrNull()?.uppercaseChar()?.toString().orEmpty()
+    val initials = remember(name) {
+        val words = name.trim().split(Regex("[\\s-]+")).filter { it.isNotBlank() }
+        when {
+            words.size >= 2 -> {
+                val first = words[0].firstOrNull { it.isLetter() } ?: words[0].firstOrNull()
+                val second = words[1].firstOrNull { it.isLetter() } ?: words[1].firstOrNull()
+                if (first != null && second != null) {
+                    "${first.uppercaseChar()}${second.uppercaseChar()}"
+                } else {
+                    words[0].take(2).uppercase()
+                }
+            }
+            words.size == 1 && words[0].isNotBlank() -> {
+                val clean = words[0].filter { it.isLetter() }
+                if (clean.length >= 2 && words[0].length <= 3) {
+                    clean.take(2).uppercase()
+                } else {
+                    words[0].first().uppercaseChar().toString()
+                }
+            }
+            else -> ""
+        }
     }
+
     val tint = remember(name, colors.primary) {
         if (name.isNotBlank()) {
             AVATAR_PALETTE[abs(name.hashCode()) % AVATAR_PALETTE.size]
         } else {
             colors.primary
         }
-    }
-    val bgBrush = remember(tint) {
-        Brush.linearGradient(
-            colors = listOf(
-                tint.copy(alpha = 0.90f),
-                tint.copy(alpha = 0.54f),
-            )
-        )
-    }
-    val borderStroke = remember(colors.glassBorderHighlight) {
-        BorderStroke(1.dp, colors.glassBorderHighlight.copy(alpha = 0.78f))
     }
 
     val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
@@ -131,8 +143,7 @@ fun ContactAvatar(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(brush = bgBrush)
-            .border(border = borderStroke, shape = CircleShape)
+            .background(tint)
             .then(clickMod),
         contentAlignment = Alignment.Center,
     ) {
@@ -144,13 +155,14 @@ fun ContactAvatar(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-        } else if (initial.isNotEmpty() && !initial[0].isDigit() && initial[0] != '+') {
+        } else if (initials.isNotEmpty() && !initials[0].isDigit() && initials[0] != '+') {
             Text(
-                text = initial,
+                text = initials,
                 color = Color.White,
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = (size.value * 0.42f).sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = if (initials.length > 1) (size.value * 0.38f).sp else (size.value * 0.44f).sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp,
                 ),
             )
         } else {

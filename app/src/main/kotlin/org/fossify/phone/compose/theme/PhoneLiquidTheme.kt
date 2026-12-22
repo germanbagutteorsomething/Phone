@@ -65,45 +65,60 @@ data class PhoneThemeColors(
     val glassSurfaceElevated: Color,
     val glassBorderHighlight: Color,
     val glassBorderSubtle: Color,
-    val incomingCall: Color = Color(0xFF2ECC71),
-    val outgoingCall: Color = Color(0xFF38BDF8),
-    val missedCall: Color = Color(0xFFFF4D6D),
+    val mintHeader: Color = Color(0xFFD7EFE3),
+    val dockContainer: Color = Color(0xFFE2F4EB),
+    val activePill: Color = Color(0xFFFFFFFF),
+    val keypadKey: Color = Color(0xFFF3FAF6),
+    val incomingCall: Color = Color(0xFF00895E),
+    val outgoingCall: Color = Color(0xFF1E88E5),
+    val missedCall: Color = Color(0xFFE53935),
     val danger: Color = Color(0xFFEF4444),
     val fontScale: Float = 1f,
 )
 
 val LocalPhoneColors = staticCompositionLocalOf {
     PhoneThemeColors(
-        isDark = true,
-        background = Color(0xFF0A101B),
-        textPrimary = Color(0xFFF3F6FB),
-        textSecondary = Color(0xFFA8B3C5),
-        primary = Color(0xFF38BDF8),
-        onPrimary = Color(0xFF06131F),
-        primaryContainer = Color(0xFF133854),
-        onPrimaryContainer = Color(0xFFC7E7FF),
-        secondaryContainer = Color(0xFF1C2B3F),
-        onSecondaryContainer = Color(0xFFD6E3FF),
-        surfaceContainerLowest = Color(0xFF060A12),
-        surfaceContainerLow = Color(0xFF0F1726),
-        surfaceContainer = Color(0xFF141F32),
-        surfaceContainerHigh = Color(0xFF1B2940),
-        surfaceContainerHighest = Color(0xFF233452),
-        outlineVariant = Color(0x38FFFFFF),
-        glassSurface = Color(0x9E1B2940),
-        glassSurfaceElevated = Color(0xB8233452),
-        glassBorderHighlight = Color(0x4DFFFFFF),
-        glassBorderSubtle = Color(0x1FFFFFFF),
+        isDark = false,
+        background = Color(0xFFF6FAF7),
+        textPrimary = Color(0xFF111827),
+        textSecondary = Color(0xFF64748B),
+        primary = Color(0xFF00895E),
+        onPrimary = Color(0xFFFFFFFF),
+        primaryContainer = Color(0xFFDCF2E7),
+        onPrimaryContainer = Color(0xFF005A3E),
+        secondaryContainer = Color(0xFFE2F4EB),
+        onSecondaryContainer = Color(0xFF16382C),
+        surfaceContainerLowest = Color(0xFFFFFFFF),
+        surfaceContainerLow = Color(0xFFF7FCF9),
+        surfaceContainer = Color(0xFFFFFFFF),
+        surfaceContainerHigh = Color(0xFFF0F7F3),
+        surfaceContainerHighest = Color(0xFFE6F3ED),
+        outlineVariant = Color(0x1F00895E),
+        glassSurface = Color(0xF2FFFFFF),
+        glassSurfaceElevated = Color(0xFAFFFFFF),
+        glassBorderHighlight = Color(0x8AFFFFFF),
+        glassBorderSubtle = Color(0x1A00895E),
+        mintHeader = Color(0xFFD7EFE3),
+        dockContainer = Color(0xFFE2F4EB),
+        activePill = Color(0xFFFFFFFF),
+        keypadKey = Color(0xFFF3FAF6),
     )
 }
 
 fun Context.readPhoneThemeColors(): PhoneThemeColors {
     val bgInt = getProperBackgroundColor()
     val textInt = getProperTextColor()
-    val primaryInt = getProperPrimaryColor()
+    val rawPrimaryInt = getProperPrimaryColor()
     val bgLum = ColorUtils.calculateLuminance(bgInt)
     val isSystemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     val isDark = bgLum < 0.45 || (bgLum == 0.0 && isSystemDark)
+
+    val defaultEmerald = 0xFF00895E.toInt()
+    val primaryInt = if (rawPrimaryInt == 0 || rawPrimaryInt == -1 || rawPrimaryInt == 0xFF38BDF8.toInt() || rawPrimaryInt == 0xFFF57C00.toInt()) {
+        defaultEmerald
+    } else {
+        rawPrimaryInt
+    }
 
     val onPrimaryInt = if (ColorUtils.calculateLuminance(primaryInt) > 0.5) {
         android.graphics.Color.BLACK
@@ -121,19 +136,19 @@ fun Context.readPhoneThemeColors(): PhoneThemeColors {
     val primaryContainer = if (isDark) {
         Color(ColorUtils.blendARGB(bgInt, primaryInt, 0.28f))
     } else {
-        Color(ColorUtils.blendARGB(0xFFFFFFFF.toInt(), primaryInt, 0.20f))
+        Color(0xFFDCF2E7)
     }
 
     val onPrimaryContainer = if (isDark) {
         Color(ColorUtils.blendARGB(0xFFFFFFFF.toInt(), primaryInt, 0.75f))
     } else {
-        Color(ColorUtils.blendARGB(0xFF000000.toInt(), primaryInt, 0.85f))
+        Color(0xFF005A3E)
     }
 
     val secondaryContainer = if (isDark) {
-        Color(ColorUtils.blendARGB(bgInt, 0xFF4B607E.toInt(), 0.35f))
+        Color(0xFF163228)
     } else {
-        Color(ColorUtils.blendARGB(0xFFFFFFFF.toInt(), 0xFF5B718E.toInt(), 0.16f))
+        Color(0xFFE2F4EB)
     }
 
     val onSecondaryContainer = if (isDark) Color(0xFFD6E3FF) else Color(0xFF13253B)
@@ -147,39 +162,48 @@ fun Context.readPhoneThemeColors(): PhoneThemeColors {
     val surfaceContainerLow = if (isDark) {
         Color(ColorUtils.blendARGB(bgInt, 0xFFFFFFFF.toInt(), 0.04f))
     } else {
-        Color(ColorUtils.blendARGB(bgInt, 0xFF000000.toInt(), 0.03f))
+        Color(0xFFF7FCF9)
     }
 
     val surfaceContainer = if (isDark) {
         Color(ColorUtils.blendARGB(bgInt, 0xFFFFFFFF.toInt(), 0.08f))
     } else {
-        Color(ColorUtils.blendARGB(bgInt, 0xFF000000.toInt(), 0.06f))
+        Color(0xFFFFFFFF)
     }
 
     val surfaceContainerHigh = if (isDark) {
         Color(ColorUtils.blendARGB(bgInt, 0xFFFFFFFF.toInt(), 0.13f))
     } else {
-        Color(ColorUtils.blendARGB(bgInt, 0xFF000000.toInt(), 0.09f))
+        Color(0xFFF1FAF5)
     }
 
     val surfaceContainerHighest = if (isDark) {
         Color(ColorUtils.blendARGB(bgInt, 0xFFFFFFFF.toInt(), 0.19f))
     } else {
-        Color(ColorUtils.blendARGB(bgInt, 0xFF000000.toInt(), 0.14f))
+        Color(0xFFE5F4EC)
     }
 
-    val outlineVariant = if (isDark) Color(0x38FFFFFF) else Color(0x2E000000)
+    val outlineVariant = if (isDark) Color(0x38FFFFFF) else Color(0x1F00895E)
 
-    val glassSurface = if (isDark) surfaceContainerHigh.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.82f)
-    val glassSurfaceElevated = if (isDark) surfaceContainerHighest.copy(alpha = 0.82f) else Color.White.copy(alpha = 0.94f)
+    val glassSurface = if (isDark) surfaceContainerHigh.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.90f)
+    val glassSurfaceElevated = if (isDark) surfaceContainerHighest.copy(alpha = 0.82f) else Color.White.copy(alpha = 0.96f)
     val glassBorderHighlight = if (isDark) Color(0x52FFFFFF) else Color(0x8AFFFFFF)
-    val glassBorderSubtle = if (isDark) Color(0x24FFFFFF) else Color(0x1F000000)
+    val glassBorderSubtle = if (isDark) Color(0x24FFFFFF) else Color(0x1400895E)
+
+    val mintHeader = if (isDark) Color(0xFF133226) else Color(0xFFD7EFE3)
+    val dockContainer = if (isDark) Color(0xFF163529) else Color(0xFFE2F4EB)
+    val activePill = if (isDark) Color(0xFF1F4839) else Color(0xFFFFFFFF)
+    val keypadKey = if (isDark) Color(0xFF192C25) else Color(0xFFF1FAF5)
+
+    val background = if (isDark) Color(bgInt) else Color(0xFFF6FAF7)
+    val textPrimary = if (isDark) Color(textInt) else Color(0xFF111827)
+    val textSecondary = if (isDark) Color(textInt).copy(alpha = 0.68f) else Color(0xFF64748B)
 
     return PhoneThemeColors(
         isDark = isDark,
-        background = Color(bgInt),
-        textPrimary = Color(textInt),
-        textSecondary = Color(textInt).copy(alpha = 0.68f),
+        background = background,
+        textPrimary = textPrimary,
+        textSecondary = textSecondary,
         primary = Color(primaryInt),
         onPrimary = Color(onPrimaryInt),
         primaryContainer = primaryContainer,
@@ -196,6 +220,10 @@ fun Context.readPhoneThemeColors(): PhoneThemeColors {
         glassSurfaceElevated = glassSurfaceElevated,
         glassBorderHighlight = glassBorderHighlight,
         glassBorderSubtle = glassBorderSubtle,
+        mintHeader = mintHeader,
+        dockContainer = dockContainer,
+        activePill = activePill,
+        keypadKey = keypadKey,
         fontScale = fontScale,
     )
 }

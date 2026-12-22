@@ -93,6 +93,14 @@
     <string name="faq_2_text">Due to system restrictions, emergency calls can only be made through your system\'s default dialer or phone app. To ensure emergency calls work properly, you need to keep the system app installed and enabled.</string>
     <string name="faq_3_title">Why are some of my contacts missing from the app?</string>
     <string name="faq_3_text">Fossify Phone only displays contacts that have a phone number associated with them. Contacts without a phone number are not shown in the app.</string>
+    <string name="type_or_tap_digits">Type or tap digits</string>
+    <string name="preview_incoming_call">Preview incoming call screen</string>
+    <string name="preview_incoming_call_summary">Triggers a simulated incoming call</string>
+    <string name="save_call_log_as_json">Save call log as JSON</string>
+    <string name="restore_call_log_from_json">Restore call log from JSON</string>
+    <string name="startup">Startup</string>
+    <string name="migration">Migration</string>
+    <string name="mobile">Mobile</string>
     <!--
         Haven't found some strings? There's more at
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res

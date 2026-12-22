@@ -328,7 +328,7 @@ fun MainScreen(
                 }
             }
 
-            // Layer 3: Floating Liquid Glass Bottom Tab Dock + Dialpad Orb
+            // Layer 3: Floating Liquid Glass Bottom Tab Dock + Emerald Dialpad FAB
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -339,18 +339,18 @@ fun MainScreen(
                 horizontalArrangement = Arrangement.End,
             ) {
                 if (tabs.size > 1) {
-                    LiquidGlassSurface(
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(68.dp),
-                        cornerRadius = 34.dp,
-                        blurRadius = 20.dp,
-                        elevation = 8.dp,
+                            .height(64.dp)
+                            .clip(RoundedCornerShape(32.dp))
+                            .background(colors.dockContainer)
+                            .border(1.dp, colors.glassBorderSubtle, RoundedCornerShape(32.dp)),
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                                .padding(horizontal = 6.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             tabs.forEachIndexed { index, tab ->
@@ -361,19 +361,14 @@ fun MainScreen(
                                     PhoneTab.RECENTS -> Triple(R.string.call_history_tab, Icons.Rounded.History, Icons.Outlined.History)
                                 }
                                 val label = stringResource(id = labelRes)
-                                val pillShape = RoundedCornerShape(26.dp)
+                                val pillShape = RoundedCornerShape(24.dp)
                                 val pillBg by animateColorAsState(
-                                    targetValue = if (selected) colors.primaryContainer else Color.Transparent,
+                                    targetValue = if (selected) colors.activePill else Color.Transparent,
                                     animationSpec = tween(180),
                                     label = "tab_pill_bg",
                                 )
-                                val pillBorder by animateColorAsState(
-                                    targetValue = if (selected) colors.primary.copy(alpha = 0.50f) else Color.Transparent,
-                                    animationSpec = tween(180),
-                                    label = "tab_pill_border",
-                                )
                                 val contentTint by animateColorAsState(
-                                    targetValue = if (selected) colors.onPrimaryContainer else colors.textSecondary,
+                                    targetValue = if (selected) colors.primary else colors.textSecondary,
                                     animationSpec = tween(180),
                                     label = "tab_content_tint",
                                 )
@@ -381,11 +376,15 @@ fun MainScreen(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(54.dp)
+                                        .height(52.dp)
                                         .clip(pillShape)
                                         .background(pillBg, pillShape)
                                         .then(
-                                            if (selected) Modifier.border(1.dp, pillBorder, pillShape) else Modifier
+                                            if (selected) {
+                                                Modifier.border(0.8.dp, colors.outlineVariant, pillShape)
+                                            } else {
+                                                Modifier
+                                            }
                                         )
                                         .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
@@ -429,21 +428,20 @@ fun MainScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                 }
 
-                LiquidGlassCircleButton(
-                    onClick = actions::onLaunchDialpad,
-                    size = 64.dp,
-                    accentTint = colors.primary,
-                    useLiveBackdrop = false,
-                    elevation = 10.dp,
+                Box(
                     modifier = Modifier
-                        .size(64.dp)
+                        .size(58.dp)
+                        .clip(CircleShape)
+                        .background(colors.primary)
+                        .clickable(onClick = actions::onLaunchDialpad)
                         .testTag("main_dialpad_button"),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Dialpad,
                         contentDescription = stringResource(id = R.string.dialpad),
                         tint = colors.onPrimary,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(26.dp),
                     )
                 }
             }
@@ -724,6 +722,15 @@ private fun FloatingSearchGlassBar(
             }
 
             if (currentTab != PhoneTab.RECENTS) {
+                IconButton(onClick = onFilter) {
+                    Icon(
+                        imageVector = Icons.Rounded.FilterList,
+                        contentDescription = stringResource(id = R.string.filter),
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+
                 IconButton(onClick = onSort) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.Sort,
@@ -751,19 +758,17 @@ private fun FloatingSearchGlassBar(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                 ) {
-                    if (currentTab != PhoneTab.RECENTS) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(id = R.string.filter)) },
-                            leadingIcon = { Icon(Icons.Rounded.FilterList, contentDescription = null) },
-                            onClick = {
-                                menuExpanded = false
-                                onFilter()
-                            },
-                        )
-                    }
                     if (currentTab == PhoneTab.FAVORITES) {
                         DropdownMenuItem(
-                            text = { Text(stringResource(id = R.string.change_view_type)) },
+                            text = {
+                                Text(
+                                    if (favoritesViewType == VIEW_TYPE_GRID) {
+                                        stringResource(id = R.string.list_view)
+                                    } else {
+                                        stringResource(id = R.string.grid)
+                                    }
+                                )
+                            },
                             onClick = {
                                 menuExpanded = false
                                 onChangeViewType()

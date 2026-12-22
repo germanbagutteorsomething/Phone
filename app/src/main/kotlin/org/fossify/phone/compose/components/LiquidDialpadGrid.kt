@@ -174,29 +174,29 @@ private fun LiquidDialpadKey(
         label = "dial_key_scale",
     )
 
-    val shape = remember { RoundedCornerShape(24.dp) }
-    val fillBrush = remember(isPressed, colors.isDark, colors.primaryContainer, colors.surfaceContainerHigh, colors.surfaceContainerHighest) {
+    val shape = remember { RoundedCornerShape(26.dp) }
+    val fillBrush = remember(isPressed, colors.isDark, colors.keypadKey, colors.primaryContainer) {
         if (isPressed) {
             Brush.linearGradient(
                 listOf(
                     colors.primaryContainer,
-                    colors.primaryContainer.copy(alpha = 0.85f),
+                    colors.primaryContainer.copy(alpha = 0.90f),
                 )
             )
         } else {
             Brush.verticalGradient(
                 listOf(
-                    colors.surfaceContainerHighest.copy(alpha = if (colors.isDark) 0.82f else 0.94f),
-                    colors.surfaceContainerHigh.copy(alpha = if (colors.isDark) 0.70f else 0.86f),
+                    colors.keypadKey,
+                    colors.keypadKey.copy(alpha = 0.88f),
                 )
             )
         }
     }
-    val borderBrush = remember(isPressed, colors.primary, colors.glassBorderHighlight, colors.outlineVariant) {
+    val borderBrush = remember(isPressed, colors.primary, colors.outlineVariant) {
         Brush.verticalGradient(
             listOf(
-                if (isPressed) colors.primary.copy(alpha = 0.85f) else colors.glassBorderHighlight,
-                colors.outlineVariant.copy(alpha = 0.40f),
+                if (isPressed) colors.primary else colors.outlineVariant.copy(alpha = 0.50f),
+                if (isPressed) colors.primary.copy(alpha = 0.70f) else colors.outlineVariant.copy(alpha = 0.20f),
             )
         )
     }

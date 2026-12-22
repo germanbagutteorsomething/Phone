@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.rounded.CallMissed
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.History
@@ -554,7 +555,21 @@ fun FavoritesTabContent(
                                     }
                                 }
                             }
-                        } else null,
+                        } else {
+                            {
+                                IconButton(
+                                    onClick = { onContactClick(contact) },
+                                    modifier = Modifier.size(40.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Call,
+                                        contentDescription = stringResource(id = R.string.call),
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        },
                         onClick = { onContactClick(contact) },
                         onLongClick = { onContactLongClick(contact) },
                         onAvatarClick = {
@@ -665,20 +680,12 @@ fun RecentsTabContent(
                             showCurrentYear = false,
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 10.dp, bottom = 2.dp, start = 4.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(colors.glassSurfaceElevated.copy(alpha = 0.72f))
-                            .border(0.8.dp, colors.glassBorderSubtle, RoundedCornerShape(12.dp))
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = dateLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.textSecondary,
-                        )
-                    }
+                    Text(
+                        text = dateLabel,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 8.dp),
+                    )
                 }
 
                 is RecentCall -> {
@@ -808,45 +815,28 @@ fun RecentsTabContent(
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     Icon(
                                         imageVector = callIcon,
                                         contentDescription = null,
                                         tint = callIconTint,
-                                        modifier = Modifier.size(14.dp),
+                                        modifier = Modifier.size(15.dp),
                                     )
+
+                                    val simOrType = when {
+                                        areMultipleSimsAvailable && entry.simID != -1 -> "SIM ${entry.simID}"
+                                        entry.specificType.isNotBlank() -> entry.specificType
+                                        else -> stringResource(id = R.string.mobile)
+                                    }
 
                                     Text(
-                                        text = entry.startTS.formatTime(context),
+                                        text = "${entry.startTS.formatTime(context)} · $simOrType",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = if (entry.type == Calls.MISSED_TYPE) colors.missedCall else colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-
-                                    if (shouldShowDuration) {
-                                        Text(
-                                            text = "• ${context.formatSecondsToShortTimeString(entry.duration)}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = colors.textSecondary,
-                                        )
-                                    }
-
-                                    if (areMultipleSimsAvailable && entry.simID != -1) {
-                                        val simBg = if (entry.simColor != -1) Color(entry.simColor) else colors.primary
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(simBg.copy(alpha = 0.25f))
-                                                .border(0.8.dp, simBg.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
-                                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                                        ) {
-                                            Text(
-                                                text = "SIM ${entry.simID}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.textPrimary,
-                                            )
-                                        }
-                                    }
                                 }
 
                                 val resolvedGeo = geoLocation
@@ -859,6 +849,15 @@ fun RecentsTabContent(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
+                            }
+
+                            if (shouldShowDuration) {
+                                Text(
+                                    text = context.formatSecondsToShortTimeString(entry.duration),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                )
                             }
 
                             Box {

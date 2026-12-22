@@ -35,7 +35,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -84,7 +86,7 @@ fun DialpadScreen(
 ) {
     val colors = LocalPhoneColors.current
     val density = LocalDensity.current
-    var sheetHeightDp by remember { mutableStateOf(390.dp) }
+    val sheetHeightDp = remember { androidx.compose.runtime.mutableStateOf(390.dp) }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val topPadding = statusTop + 76.dp
     val listState = rememberLazyListState()
@@ -128,7 +130,7 @@ fun DialpadScreen(
                     .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 10.dp)
                     .onSizeChanged { size ->
-                        sheetHeightDp = with(density) { size.height.toDp() }
+                        sheetHeightDp.value = with(density) { size.height.toDp() }
                     },
             ) {
                 LiquidGlassSurface(
@@ -156,21 +158,36 @@ fun DialpadScreen(
                                 state.inputNumber.length > 12 -> 24f
                                 else -> 30f
                             }
-                            Text(
-                                text = state.inputNumber,
-                                style = MaterialTheme.typography.displaySmall.copy(
-                                    fontSize = (numberSp * colors.fontScale).sp,
-                                    fontWeight = FontWeight.Medium,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                color = colors.textPrimary,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("dialpad_number_display"),
-                            )
+                            if (state.inputNumber.isEmpty()) {
+                                Text(
+                                    text = stringResource(id = R.string.type_or_tap_digits),
+                                    style = MaterialTheme.typography.displaySmall.copy(
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.Normal,
+                                    ),
+                                    color = colors.textSecondary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("dialpad_number_display"),
+                                )
+                            } else {
+                                Text(
+                                    text = state.inputNumber,
+                                    style = MaterialTheme.typography.displaySmall.copy(
+                                        fontSize = (numberSp * colors.fontScale).sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = colors.textPrimary,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("dialpad_number_display"),
+                                )
+                            }
                             val hasInput = state.inputNumber.isNotEmpty()
                             Box(
                                 modifier = Modifier
@@ -194,33 +211,40 @@ fun DialpadScreen(
                             }
                         }
 
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            color = colors.glassBorderSubtle,
+                        // Emerald underline indicator
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .height(2.dp)
+                                .background(colors.primary, RoundedCornerShape(1.dp)),
                         )
+
+                        Spacer(modifier = Modifier.height(4.dp))
 
                         LiquidDialpadGrid(
                             hideNumbers = state.hideNumbers,
                             hasRussianLocale = state.hasRussianLocale,
                             enableHaptics = state.enableVibration,
-                            keyHeight = 56.dp,
+                            keyHeight = 58.dp,
                             onKeyDown = onKeyDown,
                             onKeyUp = onKeyUp,
                             onKeyLongPress = onKeyLongPress,
                         )
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
-                        LiquidGlassCircleButton(
-                            onClick = onCallClick,
-                            onLongClick = onCallLongClick,
-                            size = 64.dp,
-                            accentTint = colors.primary,
-                            useLiveBackdrop = false,
-                            elevation = 10.dp,
+                        Box(
                             modifier = Modifier
                                 .size(64.dp)
+                                .clip(CircleShape)
+                                .background(colors.primary)
+                                .combinedClickable(
+                                    onClick = onCallClick,
+                                    onLongClick = onCallLongClick,
+                                )
                                 .testTag("dialpad_call_button"),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Call,
@@ -229,6 +253,16 @@ fun DialpadScreen(
                                 modifier = Modifier.size(28.dp),
                             )
                         }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Text(
+                            text = "Hold 0 for + • Hold 1–9 for speed dial • Right-click Call for SIM",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                        )
                     }
                 }
             }
@@ -255,7 +289,7 @@ fun DialpadScreen(
                     state = listState,
                     contentPadding = PaddingValues(
                         top = topPadding,
-                        bottom = sheetHeightDp + 24.dp,
+                        bottom = sheetHeightDp.value + 24.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
@@ -279,7 +313,7 @@ fun DialpadScreen(
                     letters = letterIndices,
                     listState = listState,
                     topPadding = topPadding,
-                    bottomPadding = sheetHeightDp + 16.dp,
+                    bottomPadding = sheetHeightDp.value + 16.dp,
                     modifier = Modifier.align(Alignment.CenterEnd),
                 )
             }
